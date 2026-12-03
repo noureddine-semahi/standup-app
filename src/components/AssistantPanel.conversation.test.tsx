@@ -94,7 +94,7 @@ async function openAndStartVoice() {
     </LanguageProvider>
   );
   fireEvent.click(screen.getByText("launch"));
-  fireEvent.click(await screen.findByTestId("stan-mic"));
+  fireEvent.click(await screen.findByTestId("stan-tap"));
 }
 const transcript = () => screen.getByTestId("voice-transcript");
 
@@ -122,8 +122,59 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("Stan is the voice control", () => {
+  const tap = () => fireEvent.click(screen.getByTestId("stan-tap"));
+  const mascotState = () => screen.getByTestId("stan-tap").getAttribute("data-state");
+
+  it("there is no microphone button anywhere", async () => {
+    window.localStorage.setItem("standup.assistant.introSeen", "1");
+    render(<LanguageProvider><AssistantProvider><Launcher /></AssistantProvider></LanguageProvider>);
+    fireEvent.click(screen.getByText("launch"));
+    await screen.findByTestId("stan-tap");
+    expect(screen.queryByTestId("stan-mic")).toBeNull();
+    expect(screen.queryByLabelText(/Speak instead of typing/i)).toBeNull();
+    expect(screen.getByTestId("stan-tap").getAttribute("aria-label")).toMatch(/Tap Stan to talk/);
+  });
+
+  it("idle -> listening -> paused -> listening, and the label always says what a tap does", async () => {
+    await openAndStartVoice();
+    expect(mascotState()).toBe("listening");
+    expect(screen.getByTestId("stan-tap").getAttribute("aria-label")).toMatch(/listening.*pause/i);
+    tap();
+    expect(mascotState()).toBe("paused");
+    expect(screen.getByTestId("stan-tap").getAttribute("aria-label")).toMatch(/resume/i);
+    tap();
+    expect(mascotState()).toBe("listening");
+  });
+
+  it("tapping while Stan speaks stops the speech and starts listening", async () => {
+    await openAndStartVoice();
+    lastRec().say([["add a goal to water plants", true]]);
+    await advance(1700);
+    act(() => lastSpeech().onstart?.());
+    expect(mascotState()).toBe("speaking");
+    const before = FakeRec.all.length;
+    tap();
+    expect(synth.cancel).toHaveBeenCalled();
+    expect(mascotState()).toBe("listening");
+    expect(FakeRec.all.length).toBeGreaterThanOrEqual(before);
+  });
+
+  it("taps are ignored while Stan is thinking", async () => {
+    let release: (v: any) => void = () => {};
+    fetchSpy.mockImplementationOnce(() => new Promise((r) => (release = r)));
+    await openAndStartVoice();
+    lastRec().say([["add a goal to water plants", true]]);
+    await advance(1700);
+    expect(mascotState()).toBe("thinking");
+    tap();
+    expect(mascotState()).toBe("thinking");
+    await act(async () => release({ ok: true, json: async () => ({ message: "Added", actionTaken: "add_goal", remaining: 9 }) }));
+  });
+});
+
 describe("Voice Conversation Mode", () => {
-  it("one tap on the microphone starts hands-free listening and hides the text box and Send", async () => {
+  it("one tap on Stan starts hands-free listening and hides the text box and Send", async () => {
     await openAndStartVoice();
     expect(lastRec().started).toBe(true);
     expect(lastRec().continuous).toBe(true);
@@ -235,10 +286,9 @@ describe("Voice Conversation Mode", () => {
     fireEvent.click(screen.getByTestId("voice-keyboard"));
     expect(screen.getByRole("textbox")).toBeTruthy();
     expect(live().length).toBe(0);
-    expect((screen.getByTestId("stan-mic") as HTMLButtonElement).disabled).toBe(true); // Stan is still speaking: mic stays off
     act(() => lastSpeech().onstart?.());
     act(() => lastSpeech().onend?.());
-    fireEvent.click(screen.getByTestId("stan-mic"));
+    fireEvent.click(screen.getByTestId("stan-tap")); // Stan is the way back to the voice conversation
     expect(within(transcript()).getByText("add a goal to water plants")).toBeTruthy();
     expect(within(transcript()).getByText("Added: add a goal to water plants")).toBeTruthy();
   });
@@ -343,5 +393,108 @@ describe("Character voice library", () => {
     await openGallery();
     fireEvent.click(screen.getByTestId("vs-auto"));
     expect(window.localStorage.getItem("standup.assistant.voiceEnabled")).toBe("0");
+  });
+});
+
+describe("Voice quality, accents and playback control", () => {
+  async function openGallery() {
+    window.localStorage.setItem("standup.assistant.introSeen", "1");
+    render(
+      <LanguageProvider>
+        <AssistantProvider>
+          <Launcher />
+        </AssistantProvider>
+      </LanguageProvider>
+    );
+    fireEvent.click(screen.getByText("launch"));
+    fireEvent.click(await screen.findByTestId("voice-settings-btn"));
+  }
+
+  it("each card shows language, accent, the real device voice behind it, and flags experimental characters", async () => {
+    await openGallery();
+    expect(screen.getByTestId("voice-card-oliver").textContent).toMatch(/English · British/);
+    expect(screen.getByTestId("voice-engine-oliver").textContent).toMatch(/Device voice: Google UK English Male/);
+    expect(screen.getByTestId("voice-card-titan").textContent).toMatch(/Experimental/);
+    expect(screen.getByTestId("voice-card-pixel").getAttribute("data-quality")).toBe("experimental");
+    expect(screen.getByTestId("voice-card-max").getAttribute("data-quality")).toBe("approved");
+    expect(screen.getByTestId("voice-card-stan").textContent).not.toMatch(/Experimental/);
+  });
+
+  it("the Accents tab separates available accents from ones this device does not have, using real language tags", async () => {
+    await openGallery();
+    fireEvent.click(screen.getByTestId("vs-tab-accents"));
+    expect(screen.getByTestId("accent-en-us").getAttribute("data-available")).toBe("true");
+    expect(screen.getByTestId("accent-en-gb").getAttribute("data-available")).toBe("true");
+    for (const tag of ["en-au", "en-ca", "en-ie"]) {
+      expect(screen.getByTestId(`accent-${tag}`).getAttribute("data-available")).toBe("false");
+      expect(screen.getByTestId(`accent-${tag}`).textContent).toMatch(/Not on this device/);
+    }
+    expect(screen.getByTestId("device-voice-gb-m")).toBeTruthy();
+  });
+
+  it("previewing a device voice uses the same sentence; selecting it persists and applies to later speech, replacing the character", async () => {
+    await openGallery();
+    fireEvent.click(screen.getByTestId("vs-tab-accents"));
+    fireEvent.click(screen.getByTestId("device-preview-gb-f"));
+    expect(lastSpeech().text).toBe("Hey! I'm your personal AI assistant."); // the standard sentence, spoken in natural phrases
+    expect(lastSpeech().voice?.voiceURI).toBe("gb-f");
+    fireEvent.click(screen.getByTestId("device-select-gb-f"));
+    expect(window.localStorage.getItem("standup.assistant.deviceVoice")).toBe("gb-f");
+    fireEvent.click(screen.getByTestId("vs-tab-characters"));
+    expect(screen.getByTestId("voice-select-stan").getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(screen.getByLabelText("Back"));
+    const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "open the financial planner" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await act(async () => void vi.advanceTimersByTime(50));
+    expect(lastSpeech().voice?.voiceURI).toBe("gb-f");
+  });
+
+  it("choosing a character afterwards clears the device-voice choice", async () => {
+    window.localStorage.setItem("standup.assistant.deviceVoice", "gb-f");
+    await openGallery();
+    fireEvent.click(screen.getByTestId("voice-select-luna"));
+    expect(window.localStorage.getItem("standup.assistant.deviceVoice")).toBeNull();
+  });
+
+  it("playback can be stopped immediately: tapping the playing preview, or Stop", async () => {
+    await openGallery();
+    fireEvent.click(screen.getByTestId("voice-preview-stan"));
+    act(() => lastSpeech().onstart?.());
+    expect(screen.getByTestId("voice-preview-stan").getAttribute("aria-label")).toMatch(/Stop the preview/);
+    synth.cancel.mockClear();
+    fireEvent.click(screen.getByTestId("voice-preview-stan"));
+    expect(synth.cancel).toHaveBeenCalled();
+    expect(screen.getByTestId("voice-preview-stan").getAttribute("aria-label")).toMatch(/Preview the voice/);
+    fireEvent.click(screen.getByTestId("voice-preview-luna"));
+    act(() => lastSpeech().onstart?.());
+    expect((screen.getByTestId("vs-stop") as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByTestId("vs-stop"));
+    expect((screen.getByTestId("vs-stop") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("an improved voice speaks a multi-sentence reply sentence by sentence with a breath between, still counted as speaking throughout", async () => {
+    await openGallery();
+    fireEvent.click(screen.getByTestId("voice-preview-stan"));
+    // the standard preview is two sentences: "Hey!" is joined to the next one (too short to stand alone)
+    expect(spoken.length).toBe(1);
+    expect(lastSpeech().text).toBe("Hey! I'm your personal AI assistant.");
+    act(() => lastSpeech().onstart?.());
+    act(() => lastSpeech().onend?.());
+    expect(spoken.length).toBe(1); // a breath first
+    expect(screen.getByTestId("voice-preview-stan").getAttribute("aria-label")).toMatch(/Stop the preview/); // still speaking
+    await act(async () => void vi.advanceTimersByTime(400));
+    expect(spoken.length).toBe(2);
+    expect(lastSpeech().text).toBe("Ready to get things done?");
+    expect(lastSpeech().pitch).toBeGreaterThan(1.05); // the question lifts slightly
+  });
+
+  it("an approved voice keeps its original single-utterance delivery", async () => {
+    await openGallery();
+    fireEvent.click(screen.getByTestId("voice-preview-max"));
+    expect(spoken.length).toBe(1);
+    expect(lastSpeech().text).toBe("Hey! I'm your personal AI assistant. Ready to get things done?");
+    expect(lastSpeech().pitch).toBe(0.95);
+    expect(lastSpeech().rate).toBe(0.98);
   });
 });

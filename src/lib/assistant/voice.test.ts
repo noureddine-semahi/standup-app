@@ -47,3 +47,24 @@ describe("speakableText navigation paths", () => {
   });
 });
 
+
+import { naturalizeText, splitForSpeech } from "./voice";
+
+describe("natural delivery", () => {
+  it("fixes pronunciation of awkward text", () => {
+    expect(naturalizeText("Opened StandUp & Finances - 50% done, e.g. bills.", "en")).toBe("Opened Stand Up and Finances, 50 percent done, for example bills.");
+    expect(naturalizeText("Hecho & listo 5%", "es")).toBe("Hecho y listo 5 por ciento");
+    expect(naturalizeText("See https://example.com now", "en")).toBe("See now");
+  });
+  it("splits into sentences with breaths between them, joins tiny fragments, lifts questions, none after the last", () => {
+    const parts = splitForSpeech("Hello, my name is Stan. Stan Ding. I am your assistant! Ready to get things done?");
+    expect(parts.map((x) => x.text)).toEqual(["Hello, my name is Stan.", "Stan Ding. I am your assistant!", "Ready to get things done?"]);
+    expect(parts[0].pauseAfter).toBeGreaterThan(0);
+    expect(parts[2].pauseAfter).toBe(0);
+    expect(parts[2].pitch).toBeGreaterThan(0);
+    expect(parts[1].rate).toBeGreaterThan(0);
+  });
+  it("a single sentence is one part", () => {
+    expect(splitForSpeech("Finances, Planner opened.").length).toBe(1);
+  });
+});

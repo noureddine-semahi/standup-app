@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { CHARACTER_VOICES, assignVoices, registerCharacterVoice, getCharacter, guessGender, PREVIEW_SENTENCE, type CharacterVoice } from "./characterVoices";
+import { CHARACTER_VOICES, assignVoices, assignVoicesClassic, accentOf, voiceTier, ACCENTS, registerCharacterVoice, getCharacter, guessGender, PREVIEW_SENTENCE, type CharacterVoice } from "./characterVoices";
 import type { VoiceInfo } from "./speechOutput";
 
 const v = (id: string, name: string, lang: string): VoiceInfo => ({ id, name, lang, localService: true, isDefault: false });
@@ -83,5 +83,92 @@ describe("preview sentence", () => {
   it("is the one standard sentence in English, with a Spanish equivalent", () => {
     expect(PREVIEW_SENTENCE.en).toBe("Hey! I'm your personal AI assistant. Ready to get things done?");
     expect(PREVIEW_SENTENCE.es).toMatch(/asistente personal/);
+  });
+});
+
+const APPROVED = ["max", "atlas", "oliver", "sofia", "echo"];
+const RICH = [
+  v("a", "Microsoft Aria Online (Natural) - English (United States)", "en-US"),
+  v("b", "Microsoft Guy Online (Natural) - English (United States)", "en-US"),
+  v("c", "Microsoft Ryan Online (Natural) - English (United Kingdom)", "en-GB"),
+  v("d", "Microsoft Sonia Online (Natural) - English (United Kingdom)", "en-GB"),
+  v("e", "Microsoft William Online (Natural) - English (Australia)", "en-AU"),
+  v("f", "Microsoft Clara Online (Natural) - English (Canada)", "en-CA"),
+  v("g", "Microsoft Connor Online (Natural) - English (Ireland)", "en-IE"),
+  v("h", "Microsoft David - English (United States)", "en-US"),
+  v("i", "Microsoft Zira - English (United States)", "en-US"),
+  v("j", "Microsoft Alvaro Online (Natural) - Spanish (Spain)", "es-ES"),
+  v("k", "Microsoft Dalia Online (Natural) - Spanish (Mexico)", "es-MX"),
+  v("l", "Microsoft Jorge Online (Natural) - Spanish (Mexico)", "es-MX"),
+  v("m", "Microsoft Salome Online (Natural) - Spanish (Colombia)", "es-CO"),
+  v("n", "Microsoft Elena Online (Natural) - Spanish (Argentina)", "es-AR"),
+];
+
+describe("approved voices are preserved exactly", () => {
+  it.each([
+    ["the 3-voice device", [v("us-m", "Microsoft David", "en-US"), v("us-m2", "Microsoft Mark", "en-US"), v("us-f", "Microsoft Zira", "en-US")]],
+    ["a rich English device", RICH],
+    ["the shared test device", DEVICE],
+  ] as [string, VoiceInfo[]][])("same underlying voice and delivery as before on %s", (_n, devices) => {
+    for (const lang of ["en", "es"] as const) {
+      const before = assignVoicesClassic(CHARACTER_VOICES, devices, lang);
+      const after = assignVoices(CHARACTER_VOICES, devices, lang);
+      for (const id of APPROVED) {
+        const b = by(before, id);
+        const a = by(after, id);
+        expect([a.voice?.id, a.pitch, a.rate, a.delivery]).toEqual([b.voice?.id, b.pitch, b.rate, "classic"]);
+      }
+    }
+  });
+  it("their registered configuration is untouched and flagged approved", () => {
+    const max = getCharacter("max");
+    expect(max.profile.prosody).toEqual({ pitch: 0.95, rate: 0.98 });
+    expect(getCharacter("atlas").profile.prosody).toEqual({ pitch: 0.75, rate: 0.9 });
+    expect(getCharacter("oliver").profile.prosody).toEqual({ pitch: 0.92, rate: 0.93 });
+    expect(getCharacter("sofia").profile.prosody).toEqual({ pitch: 1.05, rate: 1.0 });
+    expect(getCharacter("echo").profile.prosody).toEqual({ pitch: 0.85, rate: 0.88 });
+    for (const id of APPROVED) expect(getCharacter(id).quality).toBe("approved");
+  });
+});
+
+describe("improved voices", () => {
+  it("use the natural delivery, milder prosody than before, and prefer higher-quality voices", () => {
+    const a = assignVoices(CHARACTER_VOICES, RICH, "en");
+    for (const id of ["stan", "luna", "bolt", "pixel", "nova", "titan", "buddy"]) {
+      const x = by(a, id);
+      expect(x.delivery).toBe("natural");
+      expect(x.pitch).toBeGreaterThanOrEqual(0.8);
+      expect(x.pitch).toBeLessThanOrEqual(1.15);
+      expect(x.rate).toBeLessThanOrEqual(1.15);
+    }
+    expect(voiceTier(by(a, "stan").voice!)).toBe("neural");
+    expect(voiceTier(by(a, "luna").voice!)).toBe("neural");
+  });
+  it("the cartoon / robotic / futuristic characters are flagged experimental rather than passed off as real", () => {
+    for (const id of ["pixel", "nova", "titan", "buddy"]) expect(getCharacter(id).quality).toBe("experimental");
+    for (const id of ["stan", "luna", "bolt"]) expect(getCharacter(id).quality).toBe("improved");
+  });
+  it("fidelity labels describe what actually plays", () => {
+    const a = assignVoices(CHARACTER_VOICES, RICH, "en");
+    for (const x of a) {
+      if (x.fidelity === "variation") expect(a.find((y) => y.character.id === x.sharesWith!.id)!.voice!.id).toBe(x.voice!.id);
+    }
+  });
+});
+
+describe("accents", () => {
+  it("lists the requested accents and reads each from the voice's own language tag", () => {
+    expect([...ACCENTS.en]).toEqual(["en-us", "en-gb", "en-au", "en-ca", "en-ie"]);
+    expect([...ACCENTS.es]).toEqual(["es-es", "es-mx", "es-co", "es-ar"]);
+    expect(accentOf("en-GB", "en").accent).toBe("British");
+    expect(accentOf("es_AR", "en").accent).toBe("Argentine");
+    expect(accentOf("es-MX", "es").accent).toBe("Mexicano");
+    expect(accentOf("fr-FR", "en").language).toBeNull();
+  });
+  it("classifies voice tiers from what the voice reveals", () => {
+    expect(voiceTier({ name: "Microsoft Aria Online (Natural)", localService: false })).toBe("neural");
+    expect(voiceTier({ name: "Google UK English Male", localService: false })).toBe("neural");
+    expect(voiceTier({ name: "Microsoft David Desktop", localService: true })).toBe("standard");
+    expect(voiceTier({ name: "eSpeak English", localService: true })).toBe("compact");
   });
 });

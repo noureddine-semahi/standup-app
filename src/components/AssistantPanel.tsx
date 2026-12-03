@@ -3,12 +3,14 @@
 import { useState, useEffect, useRef, useTransition } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { createPortal } from "react-dom";
-import { X, Mic, CheckCircle2, Volume2, VolumeX, RotateCcw, Pause, Play, Keyboard, PhoneOff, Settings2 } from "lucide-react";
+import { X, CheckCircle2, Volume2, VolumeX, RotateCcw, Pause, Play, Keyboard, PhoneOff, Settings2 } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { toISODate, addDays } from "@/lib/supabase/db";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import type { TranslationKey } from "@/lib/i18n/en";
 import StanMascot, { type StanState } from "@/components/StanMascot";
+import CompactInput from "@/components/CompactInput";
+import { useMouth } from "@/lib/assistant/lipsync";
 import { useStanVoice } from "@/lib/assistant/voice";
 import { useVoiceListener, type ListenIssue } from "@/lib/assistant/recognition";
 import VoiceSettingsPanel from "@/components/VoiceSettingsPanel";
@@ -105,15 +107,24 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
       // storage unavailable (private mode): just skip the intro
     }
     document.body.style.overflow = "hidden";
+    // Mobile keyboards shrink the visual viewport: expose its height so the panel stays above the keyboard.
+    const vv = window.visualViewport;
+    const syncViewport = () => {
+      if (vv) document.documentElement.style.setProperty("--vvh", `${Math.round(vv.height)}px`);
+    };
+    syncViewport();
+    vv?.addEventListener("resize", syncViewport);
 
     return () => {
       document.body.style.overflow = "unset";
+      vv?.removeEventListener("resize", syncViewport);
+      document.documentElement.style.removeProperty("--vvh");
     };
   }, []);
 
   // The microphone is only ever opened by an explicit tap, and never while Stan is talking.
-  function enterVoiceMode() {
-    if (voice.active || busy) return;
+  function enterVoiceMode(force = false) {
+    if ((voice.active && !force) || busy) return;
     setNotice(null);
     setPaused(false);
     setView("chat");
@@ -126,6 +137,23 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     setVoiceMode(false);
     setPaused(false);
     if (stopSpeech) voice.stop();
+  }
+
+  // Stan himself is the voice control. Thinking ignores taps; speaking stops the speech and goes straight to listening.
+  function handleStanTap() {
+    if (busy || showIntro) return;
+    if (!listener.supported) {
+      setNotice(t("assistant.stan.unsupported"));
+      return;
+    }
+    if (voice.speaking) {
+      voice.stop();
+      enterVoiceMode(true);
+    } else if (!voiceMode) {
+      enterVoiceMode();
+    } else {
+      togglePause(); // listening or between turns -> pause; paused -> resume
+    }
   }
 
   function togglePause() {
@@ -349,9 +377,38 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
             ? "listening"
             : voice.speaking
               ? "speaking"
-              : orbState === "finished" && lastResponse?.actionTaken
-              ? "success"
-              : "idle";
+              : voiceMode && paused
+                ? "paused"
+                : orbState === "finished" && lastResponse?.actionTaken
+                ? "success"
+                : "idle";
+  const mouth = useMouth(voice.speaking, voice.wordEvent);
+  const stanLabel =
+    mascotState === "thinking" || mascotState === "acting"
+      ? t("assistant.stan.thinking")
+      : voice.speaking
+        ? t("assistant.stan.speaking")
+        : mascotState === "listening"
+          ? t("assistant.stan.listening")
+          : mascotState === "paused"
+            ? t("assistant.stan.paused")
+            : voiceMode
+              ? t("assistant.stan.listening")
+              : t("assistant.stan.start");
+  const stanTap = (height: number, cls: string) => (
+    <button
+      type="button"
+      className="stan-tap"
+      onClick={handleStanTap}
+      aria-label={stanLabel}
+      title={stanLabel}
+      aria-disabled={busy || undefined}
+      data-state={mascotState}
+      data-testid="stan-tap"
+    >
+      <StanMascot state={mascotState} height={height} className={cls} expressive mouth={mouth.shape} mouthSource={mouth.source} />
+    </button>
+  );
   const statusText =
     orbState === "thinking"
       ? t("assistant.thinking")
@@ -535,7 +592,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
           ) : voiceMode ? (
             <>
               <div className="assistant-orb-vhead">
-                <StanMascot state={mascotState} height={84} className="stan-voice-mascot" />
+                {stanTap(84, "stan-voice-mascot")}
                 <p className="assistant-orb-status assistant-orb-vstatus" role="status" aria-live="polite">
                   {shownStatus}
                 </p>
@@ -576,7 +633,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
           ) : (
           <>
           <div className="assistant-orb-head">
-            <StanMascot state={mascotState} height={170} className="stan-orb-mascot" />
+            {stanTap(170, "stan-orb-mascot")}
             <div className="assistant-orb-head-text">
               <h2 className="assistant-orb-title">{t("assistant.title")}</h2>
               <p className="assistant-orb-subtitle">{t("assistant.subtitle")}</p>
@@ -586,36 +643,15 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
             </p>
           </div>
 
-          <div className="assistant-orb-input">
-            <textarea
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  handleSend();
-                }
-              }}
-              disabled={busy}
-              placeholder={t("assistant.inputPlaceholder")}
-              aria-label={t("assistant.inputPlaceholder")}
-              autoFocus
-              rows={2}
-            />
-            {listener.supported && (
-              <button
-                type="button"
-                onClick={enterVoiceMode}
-                disabled={busy || voice.active}
-                title={t("assistant.speakInstead")}
-                aria-label={t("assistant.speakInstead")}
-                className="assistant-orb-mic"
-                data-testid="stan-mic"
-              >
-                <Mic size={15} />
-              </button>
-            )}
-          </div>
+          <CompactInput
+            value={input}
+            onChange={setInput}
+            onSend={handleSend}
+            disabled={busy}
+            busy={busy}
+            placeholder={t("assistant.inputCompact")}
+            sendLabel={t("assistant.send")}
+          />
 
           <div className="assistant-orb-actions">
             {voice.supported && (
@@ -631,9 +667,6 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
                   {voice.enabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
                 </button>
             )}
-            <button onClick={handleSend} disabled={busy || !input.trim()} className="assistant-orb-send">
-              {busy ? t("assistant.thinking") : t("assistant.send")}
-            </button>
             {voice.supported && (
                 <button
                   type="button"

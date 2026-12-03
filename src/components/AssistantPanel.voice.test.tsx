@@ -89,7 +89,9 @@ describe("Stan's voice", () => {
     expect(document.querySelector(".stan-orb-mascot")?.getAttribute("data-state")).toBe("speaking");
     act(() => last().onend?.());
     expect(orb.getAttribute("data-speaking")).toBe("false");
-    expect(document.querySelector(".stan-orb-mascot")?.getAttribute("data-state")).not.toBe("speaking");
+    // Stan keeps his talking pose through the brief pauses between spoken chunks, then settles.
+    expect(document.querySelector(".stan-orb-mascot")?.getAttribute("data-state")).toBe("speaking");
+    await waitFor(() => expect(document.querySelector(".stan-orb-mascot")?.getAttribute("data-state")).not.toBe("speaking"), { timeout: 2000 });
   });
 
   it("mute stops speech at once, is remembered, and silences later responses; replay still speaks the latest", async () => {

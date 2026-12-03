@@ -68,8 +68,12 @@ const synth = {
   speak: vi.fn((u: FakeUtterance) => spoken.push(u)),
   cancel: vi.fn(),
   getVoices: () => [
-    { name: "Voice One", lang: "en-US", voiceURI: "one", localService: true },
-    { name: "Voz Dos", lang: "es-ES", voiceURI: "dos", localService: true },
+    { name: "Microsoft David", lang: "en-US", voiceURI: "us-m", localService: true },
+    { name: "Microsoft Zira", lang: "en-US", voiceURI: "us-f", localService: true },
+    { name: "Google UK English Male", lang: "en-GB", voiceURI: "gb-m", localService: true },
+    { name: "Microsoft Hazel", lang: "en-GB", voiceURI: "gb-f", localService: true },
+    { name: "Microsoft Pablo", lang: "es-ES", voiceURI: "es-m", localService: true },
+    { name: "Microsoft Helena", lang: "es-ES", voiceURI: "es-f", localService: true },
   ],
 };
 const lastSpeech = () => spoken[spoken.length - 1];
@@ -275,8 +279,8 @@ describe("Voice Conversation Mode", () => {
   });
 });
 
-describe("Voice Settings", () => {
-  it("adjusts and persists pitch/speed/volume/voice, previews with them, and resets", async () => {
+describe("Character voice library", () => {
+  async function openGallery() {
     window.localStorage.setItem("standup.assistant.introSeen", "1");
     render(
       <LanguageProvider>
@@ -287,20 +291,57 @@ describe("Voice Settings", () => {
     );
     fireEvent.click(screen.getByText("launch"));
     fireEvent.click(await screen.findByTestId("voice-settings-btn"));
-    expect(screen.getByTestId("voice-settings")).toBeTruthy();
-    expect(within(screen.getByTestId("vs-voice")).getByText(/Voice One/)).toBeTruthy(); // device voices are listed
-    fireEvent.change(screen.getByTestId("vs-pitch"), { target: { value: "1.4" } });
-    fireEvent.change(screen.getByTestId("vs-rate"), { target: { value: "0.8" } });
-    fireEvent.change(screen.getByTestId("vs-volume"), { target: { value: "0.5" } });
-    fireEvent.change(screen.getByTestId("vs-voice"), { target: { value: "one" } });
-    const saved = JSON.parse(window.localStorage.getItem("standup.assistant.voiceSettings")!);
-    expect(saved).toMatchObject({ voiceId: "one", pitch: 1.4, rate: 0.8, volume: 0.5 });
-    fireEvent.click(screen.getByTestId("vs-preview"));
-    expect(lastSpeech()).toMatchObject({ pitch: 1.4, rate: 0.8, volume: 0.5 });
-    expect(lastSpeech().voice?.voiceURI).toBe("one");
+  }
+
+  it("shows the character cards, no pitch/speed/volume sliders, and Stan selected by default", async () => {
+    await openGallery();
+    for (const id of ["stan", "max", "luna", "atlas", "pixel", "nova", "oliver", "sofia", "bolt", "titan", "echo", "buddy"]) expect(screen.getByTestId(`voice-card-${id}`)).toBeTruthy();
+    expect(document.querySelectorAll('input[type="range"]').length).toBe(0);
+    expect(screen.getByTestId("voice-select-stan").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("voice-select-max").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("previews any voice with the one standard sentence before selecting, without selecting it", async () => {
+    await openGallery();
+    fireEvent.click(screen.getByTestId("voice-preview-oliver"));
+    expect(lastSpeech().text).toBe("Hey! I'm your personal AI assistant. Ready to get things done?");
+    expect(lastSpeech().voice?.voiceURI).toBe("gb-m");
+    expect(screen.getByTestId("voice-select-oliver").getAttribute("aria-pressed")).toBe("false");
+    expect(window.localStorage.getItem("standup.assistant.characterVoice")).toBeNull();
+  });
+
+  it("selecting persists locally and applies to later spoken responses", async () => {
+    await openGallery();
+    fireEvent.click(screen.getByTestId("voice-select-luna"));
+    expect(window.localStorage.getItem("standup.assistant.characterVoice")).toBe("luna");
+    expect(screen.getByTestId("voice-select-luna").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("voice-select-stan").getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(screen.getByLabelText("Back"));
+    const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "open the financial planner" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await act(async () => void vi.advanceTimersByTime(50));
+    expect(lastSpeech().text).toMatch(/planner opened/i);
+    expect(lastSpeech().voice?.voiceURI).toBe("us-f");
+  });
+
+  it("restores the saved character on the next visit", async () => {
+    window.localStorage.setItem("standup.assistant.characterVoice", "atlas");
+    await openGallery();
+    expect(screen.getByTestId("voice-select-atlas").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("is honest about voices it cannot make distinct: a character that shares a device voice says so", async () => {
+    await openGallery();
+    expect(screen.getByTestId("voice-card-stan").getAttribute("data-fidelity")).toBe("distinct");
+    const shared = [...document.querySelectorAll("[data-fidelity=variation]")];
+    expect(shared.length).toBeGreaterThan(0);
+    expect(shared[0].textContent).toMatch(/Style variation of/);
+  });
+
+  it("the automatic-speech preference lives in the same panel", async () => {
+    await openGallery();
     fireEvent.click(screen.getByTestId("vs-auto"));
     expect(window.localStorage.getItem("standup.assistant.voiceEnabled")).toBe("0");
-    fireEvent.click(screen.getByTestId("vs-reset"));
-    expect(JSON.parse(window.localStorage.getItem("standup.assistant.voiceSettings")!)).toMatchObject({ voiceId: null, pitch: 1.1, rate: 1.05, volume: 1 });
   });
 });

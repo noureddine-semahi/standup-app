@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Language } from "@/lib/i18n/LanguageProvider";
+import { assignVoices, CHARACTER_VOICES, CHARACTER_PREF_KEY, DEFAULT_CHARACTER_ID, PREVIEW_SENTENCE, getCharacter } from "@/lib/assistant/characterVoices";
 import { browserSpeechOutput, type SpeechOutput, type VoiceInfo } from "@/lib/assistant/speechOutput";
 
 // Stan Ding's spoken voice (name hints below are only soft preferences: any voice the device has still works, and the user can pick one): the browser's built-in Speech Synthesis only (no paid voice API, no network
@@ -64,35 +65,11 @@ export function speakableText(text: string): string {
     .trim();
 }
 
-/** Settings the user can change in Voice Settings. `voiceId` null = automatic (best voice for the reply's language). */
-export type VoiceSettings = { voiceId: string | null; pitch: number; rate: number; volume: number };
-
-// A slightly higher pitch and a touch more pace than the engine default reads as younger and friendlier on
-// every browser voice, without relying on any particular voice name.
-export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { voiceId: null, pitch: 1.1, rate: 1.05, volume: 1 };
-export const VOICE_LIMITS = { pitch: [0.6, 1.6], rate: [0.7, 1.4], volume: [0, 1] } as const;
-export const VOICE_SETTINGS_KEY = "standup.assistant.voiceSettings";
-
-const clamp = (n: unknown, [lo, hi]: readonly [number, number], fallback: number) =>
-  typeof n === "number" && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
-
-/** Validates whatever was stored, so a corrupt or old value can never break speech. */
-export function sanitizeVoiceSettings(raw: unknown): VoiceSettings {
-  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  return {
-    voiceId: typeof o.voiceId === "string" && o.voiceId ? o.voiceId : null,
-    pitch: clamp(o.pitch, VOICE_LIMITS.pitch, DEFAULT_VOICE_SETTINGS.pitch),
-    rate: clamp(o.rate, VOICE_LIMITS.rate, DEFAULT_VOICE_SETTINGS.rate),
-    volume: clamp(o.volume, VOICE_LIMITS.volume, DEFAULT_VOICE_SETTINGS.volume),
-  };
-}
-
-function readSettings(): VoiceSettings {
+function readCharacter(): string {
   try {
-    const raw = window.localStorage.getItem(VOICE_SETTINGS_KEY);
-    return sanitizeVoiceSettings(raw ? JSON.parse(raw) : null);
+    return getCharacter(window.localStorage.getItem(CHARACTER_PREF_KEY)).id;
   } catch {
-    return DEFAULT_VOICE_SETTINGS;
+    return DEFAULT_CHARACTER_ID;
   }
 }
 
@@ -104,17 +81,8 @@ function readAutoSpeak(): boolean {
   }
 }
 
-/** The user's chosen voice if it can speak this language, otherwise the best automatic pick. */
-export function resolveVoice(voices: readonly VoiceInfo[], lang: Language, voiceId: string | null): VoiceInfo | null {
-  if (voiceId) {
-    const chosen = voices.find((v) => v.id === voiceId);
-    if (chosen && chosen.lang.toLowerCase().replace("_", "-").startsWith(lang)) return chosen;
-  }
-  return pickVoice(voices, lang);
-}
-
 /**
- * Spoken replies for the Assistant, through a swappable `SpeechOutput`.
+ * Spoken replies for the Assistant, through a swappable `SpeechOutput`, in the selected character voice.
  * - `announce(text)` remembers the text as the latest response and speaks it if automatic voice is on
  *   (and the microphone is not listening).
  * - `replay()` / `preview()` speak on request even with automatic voice off.
@@ -125,7 +93,7 @@ export function resolveVoice(voices: readonly VoiceInfo[], lang: Language, voice
 export function useStanVoice(language: Language, isListening: () => boolean = () => false, output: SpeechOutput = browserSpeechOutput) {
   const [supported, setSupported] = useState(false);
   const [enabled, setEnabledState] = useState(true);
-  const [settings, setSettingsState] = useState<VoiceSettings>(DEFAULT_VOICE_SETTINGS);
+  const [characterId, setCharacterId] = useState(DEFAULT_CHARACTER_ID);
   const [voices, setVoices] = useState<VoiceInfo[]>([]);
   const [speaking, setSpeaking] = useState(false);
   const [queued, setQueued] = useState(false);
@@ -133,7 +101,7 @@ export function useStanVoice(language: Language, isListening: () => boolean = ()
   const latest = useRef<string | null>(null);
   const current = useRef(0); // id of the utterance allowed to change state
   const enabledRef = useRef(true);
-  const settingsRef = useRef(DEFAULT_VOICE_SETTINGS);
+  const characterRef = useRef(DEFAULT_CHARACTER_ID);
   const langRef = useRef(language);
   langRef.current = language;
   const listeningRef = useRef(isListening);
@@ -148,9 +116,9 @@ export function useStanVoice(language: Language, isListening: () => boolean = ()
     const pref = readAutoSpeak();
     enabledRef.current = pref;
     setEnabledState(pref);
-    const saved = readSettings();
-    settingsRef.current = saved;
-    setSettingsState(saved);
+    const saved = readCharacter();
+    characterRef.current = saved;
+    setCharacterId(saved);
     const refresh = () => setVoices(out.listVoices());
     refresh();
     const off = out.onVoicesChanged(refresh);
@@ -161,6 +129,9 @@ export function useStanVoice(language: Language, isListening: () => boolean = ()
     };
   }, []);
 
+  // What every character would sound like in the UI language on this device (drives the gallery).
+  const assignments = useMemo(() => assignVoices(CHARACTER_VOICES, voices, language), [voices, language]);
+
   const stop = useCallback(() => {
     current.current++;
     setSpeaking(false);
@@ -168,35 +139,31 @@ export function useStanVoice(language: Language, isListening: () => boolean = ()
     outRef.current.cancel();
   }, []);
 
-  const speakNow = useCallback((text: string) => {
+  const speakNow = useCallback((text: string, asCharacter?: string) => {
     const out = outRef.current;
     const clean = speakableText(text);
     if (!out.isSupported() || !clean) return;
     const id = ++current.current;
     const lang = detectReplyLanguage(clean, langRef.current);
-    const s = settingsRef.current;
-    const voice = resolveVoice(out.listVoices(), lang, s.voiceId);
+    // Resolved per reply language, so a Spanish reply uses the character's Spanish voice.
+    const a = assignVoices(CHARACTER_VOICES, out.listVoices(), lang).find((x) => x.character.id === getCharacter(asCharacter ?? characterRef.current).id);
+    const voice = a?.voice ?? null;
     setQueued(true);
+    const finish = () => {
+      if (current.current === id) {
+        setSpeaking(false);
+        setQueued(false);
+      }
+    };
     out.speak(
       clean,
-      { lang: voice?.lang ?? (lang === "es" ? "es-ES" : "en-US"), voiceId: voice?.id ?? null, pitch: s.pitch, rate: s.rate, volume: s.volume },
+      { lang: voice?.lang ?? (lang === "es" ? "es-ES" : "en-US"), voiceId: voice?.id ?? null, pitch: a?.pitch ?? 1, rate: a?.rate ?? 1, volume: 1 },
       {
         onStart: () => {
           if (current.current === id) setSpeaking(true);
         },
-        onEnd: () => {
-          if (current.current === id) {
-            setSpeaking(false);
-            setQueued(false);
-          }
-        },
-        // e.g. "not-allowed" before any user interaction: stay text-only, replay still works
-        onError: () => {
-          if (current.current === id) {
-            setSpeaking(false);
-            setQueued(false);
-          }
-        },
+        onEnd: finish,
+        onError: finish, // e.g. "not-allowed" before any user interaction: stay text-only, replay still works
       }
     );
   }, []);
@@ -230,21 +197,20 @@ export function useStanVoice(language: Language, isListening: () => boolean = ()
     [stop]
   );
 
-  const updateSettings = useCallback((patch: Partial<VoiceSettings>) => {
-    const next = sanitizeVoiceSettings({ ...settingsRef.current, ...patch });
-    settingsRef.current = next;
-    setSettingsState(next);
+  /** Chooses the character voice used for every spoken response and the introduction. Remembered on this device. */
+  const selectCharacter = useCallback((id: string) => {
+    const next = getCharacter(id).id;
+    characterRef.current = next;
+    setCharacterId(next);
     try {
-      window.localStorage.setItem(VOICE_SETTINGS_KEY, JSON.stringify(next));
+      window.localStorage.setItem(CHARACTER_PREF_KEY, next);
     } catch {
       // storage unavailable: lasts for this visit
     }
   }, []);
 
-  const resetSettings = useCallback(() => updateSettings(DEFAULT_VOICE_SETTINGS), [updateSettings]);
-
-  /** Speaks a sample in the current settings, whether or not automatic voice is on. */
-  const preview = useCallback((text: string) => speakNow(text), [speakNow]);
+  /** Plays the standard preview sentence in a character's voice, selected or not, whether or not automatic voice is on. */
+  const preview = useCallback((id: string) => speakNow(PREVIEW_SENTENCE[langRef.current], id), [speakNow]);
 
   return {
     supported,
@@ -252,14 +218,14 @@ export function useStanVoice(language: Language, isListening: () => boolean = ()
     speaking,
     active: speaking || queued,
     hasLatest,
-    settings,
+    characterId,
+    characters: assignments,
     voices,
     announce,
     replay,
     preview,
     stop,
     setEnabled,
-    updateSettings,
-    resetSettings,
+    selectCharacter,
   };
 }

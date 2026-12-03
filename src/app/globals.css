@@ -18579,3 +18579,63 @@ button.status-chip-trigger[aria-expanded="true"] {
 .stan-mascot[data-expressive="true"][data-state="listening"] .stan-mascot-sprite { animation: none !important; }
 /* The "?" of the confused pose scales with Stan (it was a fixed 0.95rem, lost next to the larger character). */
 .stan-mascot[data-expressive="true"] .stan-mascot-q { font-size: calc(var(--stan-h, 120px) * 0.2); top: 4%; left: -2%; right: auto; text-shadow: 0 0 10px rgba(255, 210, 122, 0.55); }
+
+/* STAN-STAGE-08: dynamic stage. Stan changes size by state (character -> conversation -> presentation); the
+   presentation area holds today's real tasks beside a smaller Stan. Transitions are driven by state changes only. */
+.stan-tap { transition: scale 0.45s ease; }
+.stan-tap[data-state="speaking"] { scale: 1.04; }
+.stan-mascot.stan-voice-mascot, .stan-mascot.stan-stage-mascot { transition: width 0.45s ease, height 0.45s ease; }
+.stan-mascot.stan-stage-mascot {
+  --stan-h: clamp(60px, calc(var(--orb-size) * 0.19), 104px);
+  height: var(--stan-h) !important;
+  width: calc(var(--stan-h) * 0.7917) !important;
+}
+.assistant-orb-face:has(.assistant-orb-stage) { padding-top: 7%; padding-bottom: 10%; gap: 0.25rem; }
+.assistant-orb-stage { width: 100%; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 0.3rem; animation: stage-in 0.45s ease both; }
+.assistant-tasks-head .stan-tap { animation: stan-to-side 0.5s cubic-bezier(0.22, 0.8, 0.3, 1) both; }
+@keyframes stan-to-side { from { translate: 38% 6%; scale: 1.7; } to { translate: 0 0; scale: 1; } }
+@keyframes stage-in { from { opacity: 0; } to { opacity: 1; } }
+
+.assistant-tasks { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 0.3rem; text-align: left; }
+.assistant-tasks-head { display: flex; align-items: center; justify-content: flex-start; gap: 0.55rem; flex-shrink: 0; padding-left: 2%; padding-right: 18%; }
+.assistant-tasks-headtext { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; }
+.assistant-tasks-title { white-space: nowrap; font-size: 0.82rem; font-weight: 700; letter-spacing: 0.01em; margin: 0; display: flex; align-items: center; gap: 0.35rem; text-align: left; }
+.assistant-tasks-count { font-size: 0.68rem; padding: 0 0.4rem; border-radius: 999px; background-color: rgba(255, 255, 255, 0.12); font-weight: 600; }
+.assistant-tasks-status {
+  display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.1rem 0.5rem; border-radius: 999px; margin: 0; font-size: 0.7rem;
+  background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.assistant-tasks-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background-color: #5be3a0; }
+.assistant-orb[data-listening="true"] .assistant-tasks-status::before { background-color: #6fd0ff; }
+.assistant-orb[data-speaking="true"] .assistant-tasks-status::before { background-color: #ffd36e; }
+.assistant-tasks-note { font-size: 0.78rem; text-align: center; opacity: 0.85; margin: 0.2rem 0; display: flex; flex-direction: column; align-items: center; gap: 0.35rem; }
+.assistant-tasks-list {
+  list-style: none; margin: 0; padding: 0.1rem 0.2rem; flex: 1 1 0; min-height: 3rem; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 0.3rem; scroll-behavior: smooth; position: relative;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 8px, #000 calc(100% - 8px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 8px, #000 calc(100% - 8px), transparent);
+}
+.assistant-tasks-list:focus-visible { outline: 2px solid #9bb4ff; outline-offset: 2px; }
+.assistant-tasks-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-shrink: 0;
+  padding: 0.35rem 0.55rem; border-radius: 10px; font-size: 0.78rem; line-height: 1.25;
+  background-color: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12);
+  transition: background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+.assistant-tasks-item[data-active="true"] { background-color: rgba(255, 211, 110, 0.18); border-color: rgba(255, 211, 110, 0.7); box-shadow: 0 0 0 2px rgba(255, 211, 110, 0.25); }
+.assistant-tasks-name { min-width: 0; overflow-wrap: anywhere; }
+.assistant-tasks-time { display: block; font-size: 0.64rem; opacity: 0.65; }
+.assistant-tasks-chip { flex-shrink: 0; font-size: 0.64rem; padding: 0.1rem 0.45rem; border-radius: 999px; border: 1px solid; white-space: nowrap; }
+.assistant-tasks-back, .assistant-tasks-btn {
+  align-self: center; flex-shrink: 0; display: inline-flex; align-items: center; gap: 0.35rem; min-height: 36px; padding: 0.25rem 0.8rem;
+  border-radius: 999px; font-size: 0.76rem; color: #fff; cursor: pointer;
+  background-color: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.25);
+}
+.assistant-tasks-back:hover, .assistant-tasks-btn:hover { background-color: rgba(255, 255, 255, 0.18); }
+.assistant-tasks-back:focus-visible, .assistant-tasks-btn:focus-visible { outline: 3px solid #9bb4ff; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .assistant-orb-stage, .assistant-tasks-head .stan-tap { animation: none; }
+  .stan-tap, .stan-mascot.stan-voice-mascot, .stan-mascot.stan-stage-mascot, .assistant-tasks-item { transition: none; }
+  .stan-tap[data-state="speaking"] { scale: 1; }
+  .assistant-tasks-list { scroll-behavior: auto; }
+}

@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useTransition } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { createPortal } from "react-dom";
-import { X, CheckCircle2, Volume2, VolumeX, RotateCcw, Pause, Play, Keyboard, PhoneOff, Settings2 } from "lucide-react";
+import { X, CheckCircle2, Volume2, VolumeX, RotateCcw, Pause, Play, Keyboard, PhoneOff, Settings2, ArrowLeft } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { toISODate, addDays } from "@/lib/supabase/db";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
@@ -15,6 +15,10 @@ import { useStanVoice } from "@/lib/assistant/voice";
 import { useVoiceListener, type ListenIssue } from "@/lib/assistant/recognition";
 import VoiceSettingsPanel from "@/components/VoiceSettingsPanel";
 import VoiceTranscript, { type TranscriptMessage } from "@/components/VoiceTranscript";
+import TaskPresentation, { type PresentationStatus } from "@/components/TaskPresentation";
+import { isTodayTasksRequest } from "@/lib/assistant/todayTasksIntent";
+import { loadTodaysTasks, type PresentedTask } from "@/lib/assistant/todayTasks";
+import { statusLabel } from "@/lib/goalStatus";
 import { resolveNavigation, type NavTab, type NavOption, type NavResult } from "@/lib/assistant/navigation";
 
 type ToolCall = { name: string; input: Record<string, any> };
@@ -41,6 +45,10 @@ const INTRO_SEEN_KEY = "standup.assistant.introSeen";
 
 /** After Stan finishes speaking, wait this long before listening again (so his own voice is never picked up). */
 const RESUME_LISTEN_DELAY_MS = 650;
+/** Pause between one task and the next while reading aloud. */
+const READ_ITEM_GAP_MS = 350;
+/** If speech has not started this long after an item was handed over, the reading stops instead of waiting forever. */
+const READ_START_TIMEOUT_MS = 3000;
 
 type ChatMsg = { id: number; role: "user" | "stan" | "error"; text: string; response?: AssistantResponse };
 
@@ -99,6 +107,101 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
   const { announce: announceVoice } = voice;
   const introSpoken = useRef(false);
 
+  // --- Presentation stage: today's real tasks beside a smaller Stan, optionally read aloud one item at a time ---
+  const [presentation, setPresentation] = useState<{ status: PresentationStatus; tasks: PresentedTask[] } | null>(null);
+  const presentToken = useRef(0);
+  // Reading queue: item 0 is the spoken summary, items 1.. are the tasks. Advances only on the real end of an utterance.
+  const [readIdx, setReadIdx] = useState<number | null>(null);
+  const read = useRef({ on: false, idx: 0, spoke: false, queue: [] as string[] });
+  const readTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelReading = () => {
+    read.current.on = false;
+    if (readTimer.current) clearTimeout(readTimer.current);
+    readTimer.current = null;
+    setReadIdx(null);
+  };
+  const stopVoice = () => {
+    cancelReading();
+    voice.stop();
+  };
+  const speakQueueItem = (i: number) => {
+    read.current.idx = i;
+    read.current.spoke = false;
+    setReadIdx(i);
+    announceVoice(read.current.queue[i]);
+    // If speech never actually starts (blocked by the browser, no voice), stop waiting rather than sit on an item.
+    if (readTimer.current) clearTimeout(readTimer.current);
+    readTimer.current = setTimeout(() => {
+      if (read.current.on && !read.current.spoke) cancelReading();
+    }, READ_START_TIMEOUT_MS);
+  };
+  const beginReading = (queue: string[]) => {
+    if (!voice.supported || !voice.enabled || listeningRef.current) return;
+    read.current = { on: true, idx: 0, spoke: false, queue };
+    speakQueueItem(0);
+  };
+  useEffect(() => {
+    const r = read.current;
+    if (!r.on) return;
+    if (voice.active) {
+      r.spoke = true;
+      if (readTimer.current) clearTimeout(readTimer.current);
+      readTimer.current = null;
+      return;
+    }
+    if (!r.spoke) return;
+    r.spoke = false;
+    const next = r.idx + 1;
+    if (next >= r.queue.length) {
+      cancelReading(); // finished: the list stays open until the user dismisses it
+      return;
+    }
+    r.idx = next;
+    setReadIdx(next);
+    readTimer.current = setTimeout(() => {
+      if (read.current.on && read.current.idx === next) speakQueueItem(next);
+    }, READ_ITEM_GAP_MS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voice.active]);
+  // Anything that takes the floor from Stan ends the reading: the mic opening, pausing, or turning his voice off.
+  useEffect(() => {
+    if (read.current.on && (listening || paused || !voice.enabled)) cancelReading();
+  }, [listening, paused, voice.enabled]);
+  useEffect(() => () => {
+    if (readTimer.current) clearTimeout(readTimer.current);
+  }, []);
+
+  async function presentTasks() {
+    const token = ++presentToken.current;
+    stopVoice();
+    setNotice(null);
+    setPresentation({ status: "loading", tasks: [] });
+    try {
+      const tasks = await loadTodaysTasks();
+      if (token !== presentToken.current) return;
+      setPresentation({ status: "ready", tasks });
+      if (tasks.length === 0) {
+        addMsg("stan", t("assistant.tasks.empty"));
+        announceVoice(t("assistant.tasks.empty"));
+      } else {
+        addMsg("stan", t("assistant.tasks.shown"));
+        const intro = tasks.length === 1 ? t("assistant.tasks.introOne") : t("assistant.tasks.intro", { count: tasks.length });
+        beginReading([intro, ...tasks.map((k) => `${k.title}. ${statusLabel(k.status, t)}.`)]);
+      }
+    } catch {
+      if (token !== presentToken.current) return;
+      setPresentation({ status: "error", tasks: [] });
+      addMsg("error", t("assistant.tasks.error"));
+      announceVoice(t("assistant.tasks.error"));
+    }
+  }
+  function closePresentation() {
+    presentToken.current++;
+    stopVoice();
+    setPresentation(null);
+  }
+  const activeTaskIndex = readIdx !== null && readIdx >= 1 ? readIdx - 1 : null;
+
   useEffect(() => {
     setMounted(true);
     try {
@@ -136,7 +239,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     listener.stop();
     setVoiceMode(false);
     setPaused(false);
-    if (stopSpeech) voice.stop();
+    if (stopSpeech) stopVoice();
   }
 
   // Stan himself is the voice control. Thinking ignores taps; speaking stops the speech and goes straight to listening.
@@ -147,7 +250,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
       return;
     }
     if (voice.speaking) {
-      voice.stop();
+      stopVoice();
       enterVoiceMode(true);
     } else if (!voiceMode) {
       enterVoiceMode();
@@ -280,6 +383,13 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     lastSubmit.current = { text: message, at: now };
     addMsg("user", message);
 
+    // "Show me today's tasks" is answered from the user's real data, right here: no AI request, no usage credit.
+    if (isTodayTasksRequest(message)) {
+      if (message === input.trim()) setInput("");
+      void presentTasks();
+      return;
+    }
+
     // Plain navigation ("open my notes", "go back", "show Friday") is resolved right here: no AI request,
     // so it costs no usage. Anything else falls through to the Assistant as before.
     const nav = resolveNavigation(message, toISODate(new Date()));
@@ -352,9 +462,10 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     setShowIntro(false);
   }
 
+  const presenting = presentation !== null && !showIntro;
   const orbState: "intro" | "idle" | "thinking" | "acting" | "finished" | "error" = showIntro
     ? "intro"
-    : busy
+    : busy || presentation?.status === "loading"
     ? sendingKind === "confirm"
       ? "acting"
       : "thinking"
@@ -447,17 +558,20 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
   // Esc dismisses, but never mid-request. (Never closes by itself after an action.)
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !busy) onClose();
+      if (e.key !== "Escape") return;
+      if (presentation) closePresentation(); // Esc leaves the presentation first, then the Assistant
+      else if (!busy) onClose();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, onClose]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy, onClose, presentation]);
 
   // --- Voice Conversation lifecycle, driven by real events (recognition results, request results, speech playback) ---
   // Listening may run only when nothing else is going on: not while a request is in flight, not while Stan is
   // speaking (or about to), not while Settings is open, and not while a delete is waiting for an explicit tap.
   const awaitingConfirm = !!lastResponse?.requiresConfirmation && !error;
-  const canListen = voiceMode && !paused && view === "chat" && !busy && !voice.active && !awaitingConfirm && listener.supported;
+  const canListen = voiceMode && !paused && view === "chat" && !busy && !voice.active && !awaitingConfirm && listener.supported && presentation?.status !== "loading" && readIdx === null;
   useEffect(() => {
     if (!canListen || listening) return;
     // Resume a short beat after Stan's voice has ended, so his own speech is never picked up as the user's.
@@ -475,7 +589,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     function onHidden() {
       if (!document.hidden) return;
       listener.stop();
-      voice.stop();
+      stopVoice();
       setPaused(true);
     }
     document.addEventListener("visibilitychange", onHidden);
@@ -599,6 +713,45 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
             </div>
           ) : view === "settings" ? (
             <VoiceSettingsPanel voice={voice} onBack={() => setView("chat")} />
+          ) : presenting ? (
+            <div className="assistant-orb-stage" data-stage="presentation" data-testid="assistant-stage">
+              <TaskPresentation
+                status={presentation!.status}
+                tasks={presentation!.tasks}
+                activeIndex={activeTaskIndex}
+                onRetry={() => void presentTasks()}
+                lead={stanTap(84, "stan-stage-mascot")}
+                statusText={shownStatus}
+              />
+              {notice && (
+                <p className="assistant-orb-notice" role="alert">
+                  {notice}
+                </p>
+              )}
+              <div className="assistant-orb-voicebar" data-testid="voice-controls">
+                <button type="button" className="assistant-tasks-back" onClick={closePresentation} aria-label={t("assistant.tasks.back")} title={t("assistant.tasks.back")} data-testid="tasks-back">
+                  <ArrowLeft size={14} /> {t("assistant.tasks.backShort")}
+                </button>
+                {voiceMode && (
+                  <button type="button" className="assistant-orb-voice assistant-orb-voice--inline" onClick={togglePause} aria-pressed={paused} aria-label={paused ? t("assistant.voiceMode.resume") : t("assistant.voiceMode.pause")} title={paused ? t("assistant.voiceMode.resume") : t("assistant.voiceMode.pause")} data-testid="voice-pause">
+                    {paused ? <Play size={15} /> : <Pause size={15} />}
+                  </button>
+                )}
+                {voice.supported && (
+                  <button type="button" className="assistant-orb-voice assistant-orb-voice--inline" onClick={() => voice.setEnabled(!voice.enabled)} aria-pressed={voice.enabled} aria-label={voice.enabled ? t("assistant.voice.turnOff") : t("assistant.voice.turnOn")} title={voice.enabled ? t("assistant.voice.turnOff") : t("assistant.voice.turnOn")} data-testid="stan-voice-toggle">
+                    {voice.enabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
+                  </button>
+                )}
+                <button type="button" className="assistant-orb-voice assistant-orb-voice--inline" onClick={() => setView("settings")} aria-label={t("assistant.voiceSettings.title")} title={t("assistant.voiceSettings.title")} data-testid="voice-settings-btn">
+                  <Settings2 size={15} />
+                </button>
+                {voiceMode && (
+                  <button type="button" className="assistant-orb-voice assistant-orb-voice--inline assistant-orb-voice--end" onClick={() => exitVoiceMode(true)} aria-label={t("assistant.voiceMode.end")} title={t("assistant.voiceMode.end")} data-testid="voice-end">
+                    <PhoneOff size={15} />
+                  </button>
+                )}
+              </div>
+            </div>
           ) : voiceMode ? (
             <>
               <div className="assistant-orb-vhead">

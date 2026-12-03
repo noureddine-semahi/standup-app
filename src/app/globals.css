@@ -18670,3 +18670,51 @@ body:has(.assistant-orb-backdrop) :not(.assistant-orb-backdrop, .assistant-orb-b
 @media (max-width: 600px) and (prefers-reduced-motion: reduce), (max-height: 600px) and (prefers-reduced-motion: reduce) {
   .stan-mascot.stan-orb-mascot { transition: none; }
 }
+
+/* ==========================================================================
+   STAN-UI-07E: side-by-side conversation on screens wide enough for it.
+   Stan stays on the left at his usual size; his words sit to his right, in the space that was empty, instead of under the
+   input (where a typed reply had 14px) or in a strip below him. The circle, the controls and the bottom input are unchanged.
+   Exactly the complement of the STAN-UI-07D phone rules (those apply at max-width/max-height 600px), so on phones nothing here
+   applies and the stacked 07D layout is used. CSS only: grid areas on the existing children, no markup change.
+   ========================================================================== */
+@media (min-width: 601px) and (min-height: 601px) {
+  /* typing view: [Stan | reply] over the input over the buttons */
+  .assistant-orb-face:has(> .assistant-orb-head) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    grid-template-areas: "head output" "input input" "actions actions";
+    column-gap: 0.7rem;
+    row-gap: 0.3rem;
+    align-items: center;
+    justify-items: stretch;
+    padding: 5% 11% 9% 8%;
+  }
+  .assistant-orb-face:has(> .assistant-orb-head) > .assistant-orb-head { grid-area: head; width: auto; justify-self: start; align-self: center; }
+  .assistant-orb-face:has(> .assistant-orb-head) > .stan-compact { grid-area: input; }
+  .assistant-orb-face:has(> .assistant-orb-head) > .assistant-orb-actions { grid-area: actions; justify-self: center; }
+  .assistant-orb-face:has(> .assistant-orb-head) > .assistant-orb-output {
+    grid-area: output; align-self: stretch; min-height: 0; margin-top: calc(var(--orb-size) * 0.165); margin-bottom: 0.5rem; align-items: stretch; text-align: left;
+  }
+
+  /* voice view: [Stan | transcript] over the activity bar over the controls */
+  .assistant-orb-face:has(> .assistant-orb-vhead) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "vhead transcript" "notice notice" "activity activity" "bar bar";
+    column-gap: 0.7rem;
+    row-gap: 0.3rem;
+    align-items: center;
+    justify-items: stretch;
+    padding: 8% 11% 11% 9%;
+  }
+  .assistant-orb-face:has(> .assistant-orb-vhead) > .assistant-orb-vhead { grid-area: vhead; justify-self: start; align-self: center; }
+  .assistant-orb-face:has(> .assistant-orb-vhead) > .assistant-orb-transcript { grid-area: transcript; align-self: stretch; margin-top: calc(var(--orb-size) * 0.12); margin-bottom: 0.5rem; text-align: left; }
+  /* Stan is larger beside the conversation than he is above it (it used to be 28% of the circle) */
+  .assistant-orb-face:has(> .assistant-orb-vhead) .stan-mascot.stan-voice-mascot { --stan-h: clamp(110px, calc(var(--orb-size) * 0.4), 216px); }
+  .assistant-orb-face:has(> .assistant-orb-vhead) > .assistant-orb-notice { grid-area: notice; }
+  .assistant-orb-face:has(> .assistant-orb-vhead) > .assistant-orb-activity { grid-area: activity; justify-self: center; }
+  .assistant-orb-face:has(> .assistant-orb-vhead) > .assistant-orb-voicebar { grid-area: bar; justify-self: center; }
+}

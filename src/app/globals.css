@@ -11402,6 +11402,45 @@ select:focus {
   --slider-lens-bg: var(--slider-lens-bg-on);
 }
 
+/* Dark theme: the lens brightens whatever is behind it ~3.5x, and the track's navy interior
+   (#04060b-#0c101a) came out as a saturated blue panel against the amber/silver bar. Only the
+   interior (padding-box) layer is swapped for a neutral warm near-black, so the same boost reads as
+   lit amber glass; the steel rim layers and the lens/text optics are unchanged. Light theme untouched.
+   Applies to every glass slider (Today's Finish/Reopen and Tomorrow's Save/Submit share this base). */
+:root:not([data-theme="light"]) .today-day-slider {
+  background:
+    linear-gradient(180deg, #060505 0%, #0a0908 45%, #100e0c 100%) padding-box,
+    radial-gradient(ellipse 26% 140% at 10% 0%, rgba(255, 255, 255, 0.95), transparent 72%) border-box,
+    radial-gradient(ellipse 14% 140% at 80% 0%, rgba(236, 246, 255, 0.6), transparent 72%) border-box,
+    linear-gradient(135deg, #e9f1fa 0%, #aebccd 12%, #6c7a8c 34%, #394352 58%, #1d2430 82%, #0b0f16 100%) border-box;
+}
+
+/* The lit label's three-layer glow (5/14/26px) is amplified ~3.5x again by the lens. On the glass
+   sliders (worst on Tomorrow's small, letter-spaced UPPERCASE "SAVE PLAN") that fills the gaps between
+   glyphs and smears them. A tight, light glow keeps the lamp feel and the letterforms crisp. Dark theme
+   only; specificity (0,5,0) beats the shared tone rule further down the file. */
+:root:not([data-theme="light"]) .today-day-slider .today-day-slider-engrave[data-tone="yellow"] {
+  text-shadow:
+    0 0 2px rgba(255, 196, 60, 0.55),
+    0 0 7px rgba(255, 170, 30, 0.22),
+    0 -1px 0 var(--slider-engrave-lo);
+}
+
+:root:not([data-theme="light"]) .today-day-slider .today-day-slider-engrave[data-tone="green"] {
+  text-shadow:
+    0 0 2px rgba(74, 222, 128, 0.55),
+    0 0 7px rgba(34, 197, 94, 0.25),
+    0 -1px 0 var(--slider-engrave-lo);
+}
+
+/* The tone colors are already full-bright (#ffd24f / #5bf08f); the shared lens then multiplies them by
+   3.5, which clips the glyphs toward white and thickens them -- it smeared Tomorrow's small spaced uppercase
+   labels most, and Today's lit Finish/Reopen label too. A gentler lens (all glass sliders) keeps the "lamp on" lift on the
+   dim (unlit) engravings without blowing out the lit ones. Dark theme only. */
+:root:not([data-theme="light"]) .today-day-slider {
+  --slider-clear-filter-on: brightness(1.7) contrast(1.15) saturate(1.2);
+}
+
 .tomorrow-glass .today-day-slider-engrave {
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -11484,6 +11523,15 @@ select:focus {
    rest of the way to fully lit as it approaches. */
 .tomorrow-glass[data-ready="true"] .today-day-slider-engrave-end {
   color: rgba(253, 186, 116, 0.36);
+}
+
+/* The rule above loses to the shared yellow tone rule (same specificity, later in the file), which kept
+   Submit fully lit while the glass was still over "Plan saved" -- two lamps on at once. Standby it is:
+   dim amber with no glow; the lens brightens it as the glass travels over it. Dark theme only
+   (light theme has its own standby rule at the [data-theme="light"] tone block). */
+:root:not([data-theme="light"]) .tomorrow-glass[data-ready="true"] .today-day-slider .today-day-slider-engrave-end[data-tone="yellow"] {
+  color: rgba(253, 186, 116, 0.36);
+  text-shadow: 0 1px 0 var(--slider-engrave-hi), 0 -1px 0 var(--slider-engrave-lo);
 }
 
 [data-theme="light"] .tomorrow-glass[data-ready="true"] .today-day-slider-engrave-end {

@@ -2886,6 +2886,15 @@ export const en = {
   "checklist.loadFromList": "Load from a list",
   "checklist.loadingLists": "Loading…",
   "checklist.noListsToLoad": "No lists yet — add one in Backlog.",
+  "checklist.scanList": "Scan a list",
+  "checklist.scanReading": "Reading…",
+  "checklist.scanReviewHint": "Review what was found — untick or edit anything wrong, then add.",
+  "checklist.scanKeepAria": "Include: {text}",
+  "checklist.scanAddItems": "Add {count} items",
+  "checklist.scanNothingFound": "Couldn't find a list in that image. Try a clearer or closer photo.",
+  "checklist.scanFailed": "Couldn't read that image. Please try again.",
+  "checklist.scanTimeout": "This is taking too long. Close other StandUp tabs, refresh, and try again.",
+  "checklist.scanSaveFailed": "Couldn't add the items. Please try again.",
 
   // GoalAttachments (shared component)
   "attachments.toggleCompact": "Files",

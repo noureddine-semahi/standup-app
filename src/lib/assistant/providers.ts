@@ -139,6 +139,70 @@ export async function callGemini(apiKey: string, systemPrompt: string, userMessa
   };
 }
 
+// --- Vision: read a photo/screenshot of a list. Returns the model's raw text
+// reply; parsing/cleanup lives in scanList.ts. ---
+
+export async function readImageWithAnthropic(apiKey: string, prompt: string, imageBase64: string, mimeType: string): Promise<string> {
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({
+      model: "claude-haiku-4-5-20251001",
+      max_tokens: 2048,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "image", source: { type: "base64", media_type: mimeType, data: imageBase64 } },
+            { type: "text", text: prompt },
+          ],
+        },
+      ],
+    }),
+  });
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    throw new Error(`Anthropic request failed (${res.status}): ${errBody}`);
+  }
+  const data = await res.json();
+  return ((data.content ?? []) as any[]).filter((b) => b.type === "text").map((b) => b.text).join("\n");
+}
+
+// Reading an image uses a lighter model than the assistant's tool-calling:
+// gemini-3.6-flash stalled for minutes under free-tier load (verified Dec 2026)
+// while the lite model answered in about a second, and plain text extraction
+// doesn't need the bigger one.
+const GEMINI_VISION_MODEL = "gemini-3.5-flash-lite";
+const VISION_TIMEOUT_MS = 40_000;
+
+export async function readImageWithGemini(apiKey: string, prompt: string, imageBase64: string, mimeType: string): Promise<string> {
+  const requestBody = JSON.stringify({
+    contents: [{ role: "user", parts: [{ inline_data: { mime_type: mimeType, data: imageBase64 } }, { text: prompt }] }],
+    generationConfig: { responseMimeType: "application/json" },
+  });
+
+  let res: Response;
+  let attempt = 0;
+  while (true) {
+    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_VISION_MODEL}:generateContent?key=${apiKey}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: requestBody,
+      signal: AbortSignal.timeout(VISION_TIMEOUT_MS),
+    });
+    if (res.ok || !RETRYABLE_STATUSES.has(res.status) || attempt >= RETRY_DELAYS_MS.length) break;
+    await sleep(RETRY_DELAYS_MS[attempt]);
+    attempt++;
+  }
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    throw new Error(`Gemini request failed (${res.status}): ${errBody}`);
+  }
+  const data = await res.json();
+  const parts: any[] = data.candidates?.[0]?.content?.parts ?? [];
+  return parts.filter((p) => typeof p.text === "string").map((p) => p.text).join("\n");
+}
+
 export type AssistantProvider = "gemini" | "anthropic";
 
 export function getActiveProvider(): AssistantProvider {
@@ -159,4 +223,16 @@ export function callProvider(
   return provider === "anthropic"
     ? callAnthropic(apiKey, systemPrompt, userMessage)
     : callGemini(apiKey, systemPrompt, userMessage);
+}
+
+export function readImage(
+  provider: AssistantProvider,
+  apiKey: string,
+  prompt: string,
+  imageBase64: string,
+  mimeType: string
+): Promise<string> {
+  return provider === "anthropic"
+    ? readImageWithAnthropic(apiKey, prompt, imageBase64, mimeType)
+    : readImageWithGemini(apiKey, prompt, imageBase64, mimeType);
 }

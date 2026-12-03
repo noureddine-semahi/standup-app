@@ -3053,6 +3053,29 @@ export async function addChecklistItem(goalId: string, text: string, position: n
   return data as ChecklistItem;
 }
 
+/** Appends several checklist items to the end of a goal's list in one insert (used by "scan a list"). */
+export async function addChecklistItems(goalId: string, texts: string[]): Promise<ChecklistItem[]> {
+  const cleaned = texts.map((t) => t.trim()).filter(Boolean);
+  if (cleaned.length === 0) return [];
+  const userId = await getCurrentUserId();
+
+  const { data: existing, error: existingErr } = await supabase
+    .from("goal_checklist_items")
+    .select("position")
+    .eq("goal_id", goalId)
+    .order("position", { ascending: false })
+    .limit(1);
+  if (existingErr) throw existingErr;
+  const startPos = existing && existing.length > 0 ? existing[0].position + 1 : 0;
+
+  const { data, error } = await supabase
+    .from("goal_checklist_items")
+    .insert(cleaned.map((text, idx) => ({ user_id: userId, goal_id: goalId, text, position: startPos + idx })))
+    .select();
+  if (error) throw error;
+  return (data ?? []) as ChecklistItem[];
+}
+
 export async function toggleChecklistItem(itemId: string, isChecked: boolean) {
   const { error } = await supabase
     .from("goal_checklist_items")

@@ -16,7 +16,7 @@
  * Everything else (header, dashboard) keeps the plain sprite behaviour.
  */
 import { useEffect, useRef } from "react";
-import { HAND_POSES, RIG_PIVOTS, RIG_SIGN, approach, jointsOf, origin, poseAt, staticPose, type Joints, type Side } from "@/lib/assistant/stanRig";
+import { HAND_MIN_DWELL, HAND_POSES, RIG_PIVOTS, RIG_SIGN, jointsOf, newMotion, origin, poseAt, staticPose, stepMotion, type Joints, type Motion, type Side } from "@/lib/assistant/stanRig";
 
 export type StanState = "idle" | "greeting" | "listening" | "thinking" | "acting" | "success" | "error" | "speaking" | "paused";
 export type MouthShape = "closed" | "small" | "wide" | "round";
@@ -90,7 +90,8 @@ function useArmRig(rootRef: React.RefObject<HTMLSpanElement | null>, state: Stan
   stateRef.current = state;
   const since = useRef(0);
   const reduced = enabled && prefersReducedMotion();
-  const cur = useRef<Joints | null>(null);
+  // joint positions AND velocities live here for the whole life of the component, so changing state never resets them
+  const motion = useRef<Motion | null>(null);
   useEffect(() => {
     since.current = typeof performance !== "undefined" ? performance.now() / 1000 : 0;
   }, [state]);
@@ -99,20 +100,23 @@ function useArmRig(rootRef: React.RefObject<HTMLSpanElement | null>, state: Stan
     if (!enabled || !root) return;
     const el = (side: Side, j: string) => root.querySelector<HTMLElement>(`[data-side="${side}"][data-j="${j}"]`);
     const parts = (["l", "r"] as Side[]).map((side) => ({ side, sh: el(side, "shoulder"), elbow: el(side, "elbow"), wrist: el(side, "wrist") }));
-    const write = (j: Joints, hands: Record<Side, string>) => {
+    const lastHand: Record<Side, { pose: string; at: number }> = { l: { pose: "", at: -9 }, r: { pose: "", at: -9 } };
+    const write = (j: Joints, hands: Record<Side, string>, now: number, force = false) => {
       for (const a of parts) {
         const k = RIG_SIGN[a.side], q = j[a.side];
         if (a.sh) a.sh.style.rotate = `${(k * q.lift).toFixed(2)}deg`;
         if (a.elbow) a.elbow.style.rotate = `${(k * q.bend).toFixed(2)}deg`;
         if (a.wrist) a.wrist.style.rotate = `${(k * q.wrist).toFixed(2)}deg`;
-        if (a.sh && a.sh.dataset.hand !== hands[a.side]) a.sh.dataset.hand = hands[a.side];
+        const h = lastHand[a.side];
+        // a new hand pose waits out a minimum dwell, so a value hovering at a threshold cannot make the hand flicker
+        if (a.sh && h.pose !== hands[a.side] && (force || now - h.at >= HAND_MIN_DWELL)) { a.sh.dataset.hand = hands[a.side]; h.pose = hands[a.side]; h.at = now; }
       }
     };
     const hasRaf = typeof requestAnimationFrame === "function";
     if (reduced || !hasRaf) {
       const p = staticPose(stateRef.current);
-      cur.current = jointsOf(p);
-      write(cur.current, { l: p.l.hand, r: p.r.hand });
+      motion.current = newMotion(jointsOf(p));
+      write(motion.current.x, { l: p.l.hand, r: p.r.hand }, 0, true);
       // a change of state while motion is reduced just moves to the next static pose
       return;
     }
@@ -124,9 +128,9 @@ function useArmRig(rootRef: React.RefObject<HTMLSpanElement | null>, state: Stan
       const dt = now - last;
       last = now;
       const target = poseAt(stateRef.current, now - origin0, now - since.current);
-      const t = jointsOf(target);
-      cur.current = cur.current ? approach(cur.current, t, dt) : t;
-      write(cur.current, { l: target.l.hand, r: target.r.hand });
+      const tj = jointsOf(target);
+      motion.current = motion.current ? stepMotion(motion.current, tj, dt) : newMotion(tj);
+      write(motion.current.x, { l: target.l.hand, r: target.r.hand }, now);
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);

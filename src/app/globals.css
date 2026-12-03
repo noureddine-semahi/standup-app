@@ -17400,8 +17400,11 @@ button.status-chip-trigger[aria-expanded="true"] {
   justify-content: center;
   padding: 0.75rem;
   background: rgba(0, 0, 0, 0.85);
-  backdrop-filter: blur(8px);
+  /* STAN-ANIM-07C 2B: no backdrop-filter here. A full-screen blur behind an animated mascot was re-blurred on every frame (measured: 15 fps
+     with it, 60 fps without, in a software-rendered browser). The scrim is 85% black, so the blur was all but invisible. */
 }
+/* The page behind the open Assistant is almost fully covered, so its own backdrop blurs are not worth repainting every frame either. */
+body:has(.assistant-orb-backdrop) :not(.assistant-orb-backdrop, .assistant-orb-backdrop *) { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 .assistant-orb {
   --orb-size: min(94vw, 90dvh, 540px);
   --orb-ring: 7px;
@@ -18479,7 +18482,7 @@ button.status-chip-trigger[aria-expanded="true"] {
 .sx-hand-thumbs-l { background-image: url("/stan/articulated/hand-thumbs-l.png"); }
 .sx-hand-thumbs-r { background-image: url("/stan/articulated/hand-thumbs-r.png"); }
 .sa, .sa-j { position: absolute; inset: 0; }
-.sa-hand { opacity: 0; transition: opacity 0.14s linear; }
+.sa-hand { opacity: 0; transition: opacity 0.22s ease-in-out; }
 .sa[data-hand="relaxed"] .sa-hand[data-pose="relaxed"],
 .sa[data-hand="curled"] .sa-hand[data-pose="curled"],
 .sa[data-hand="open"] .sa-hand[data-pose="open"],

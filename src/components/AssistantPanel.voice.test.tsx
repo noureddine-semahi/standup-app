@@ -135,20 +135,29 @@ describe("Stan's voice", () => {
     expect(cancel).toHaveBeenCalled();
   });
 
-  it("introduces himself on first open, with the existing introduction words", async () => {
+  it("introduces himself on first open with the existing introduction words, sentence by sentence", async () => {
     mount(false);
     fireEvent.click(screen.getByText("launch"));
-    await waitFor(() => expect(spoken.length).toBe(1));
-    expect(last().text).toBe("Hello, my name is Stan. Stan Ding. I am your Stan Dup AI Assistant! Let's get things done!");
+    const got: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      await waitFor(() => expect(spoken.length).toBe(i + 1));
+      got.push(spoken[i].text);
+      act(() => {
+        spoken[i].onstart?.();
+        spoken[i].onend?.();
+      });
+    }
+    expect(got.join(" ")).toBe("Hello, my name is Stan. Stan Ding. I am your Stan Dup AI Assistant! Let's get things done!");
   });
 
-  it("disables the microphone while Stan is speaking", async () => {
+  it("while Stan speaks, his own tap offers to stop him (and there is no separate microphone button)", async () => {
     (window as any).webkitSpeechRecognition = vi.fn();
     mount();
     await navigate("open the financial planner");
     await waitFor(() => expect(spoken.length).toBe(1));
     act(() => last().onstart?.());
-    expect((screen.getByLabelText(/Speak instead of typing/i) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByLabelText(/Speak instead of typing/i)).toBeNull();
+    expect(screen.getByTestId("stan-tap").getAttribute("aria-label")).toMatch(/speaking.*stop/i);
     delete (window as any).webkitSpeechRecognition;
   });
 

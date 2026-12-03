@@ -13,7 +13,16 @@ export type SpeakParams = {
   volume: number; // 0..1
 };
 
-export type SpeakHandlers = { onStart: () => void; onEnd: () => void; onError: (reason: string) => void };
+export type SpeakHandlers = {
+  onStart: () => void;
+  onEnd: () => void;
+  onError: (reason: string) => void;
+  /** Word timing, when the engine provides it (many local voices do, most network voices do not). */
+  onBoundary?: (e: { charIndex: number; charLength?: number }) => void;
+};
+
+/** The voice the engine was really given. `null` means the engine's own default voice for the language (nothing matched). */
+export type SpeakResult = { voice: VoiceInfo | null };
 
 export interface SpeechOutput {
   readonly kind: string;
@@ -22,7 +31,12 @@ export interface SpeechOutput {
   /** Voices often load late; subscribe to be told when the list changes. Returns an unsubscribe function. */
   onVoicesChanged(cb: () => void): () => void;
   /** Starts speaking. Handlers fire from real playback events only. */
-  speak(text: string, params: SpeakParams, handlers: SpeakHandlers): void;
+  speak(text: string, params: SpeakParams, handlers: SpeakHandlers): SpeakResult;
+  /**
+   * Resolves once the engine has a voice list (some browsers, notably Chrome on Android, fill it in a moment after
+   * page load) or after `timeoutMs`. Speaking before then would silently use the engine's default voice.
+   */
+  whenVoicesReady(timeoutMs: number): Promise<void>;
   cancel(): void;
 }
 
@@ -47,9 +61,25 @@ export const browserSpeechOutput: SpeechOutput = {
     s.addEventListener("voiceschanged", cb);
     return () => s.removeEventListener("voiceschanged", cb);
   },
+  whenVoicesReady(timeoutMs) {
+    const s = engine();
+    if (!s || s.getVoices().length > 0 || typeof s.addEventListener !== "function") return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        s.removeEventListener("voiceschanged", done);
+        resolve();
+      };
+      const timer = setTimeout(done, timeoutMs);
+      s.addEventListener("voiceschanged", done);
+    });
+  },
   speak(text, params, handlers) {
     const s = engine();
-    if (!s) return handlers.onError("unsupported");
+    if (!s) {
+      handlers.onError("unsupported");
+      return { voice: null };
+    }
     s.cancel(); // never overlap
     const u = new SpeechSynthesisUtterance(text);
     const voice = params.voiceId ? s.getVoices().find((v) => voiceId(v) === params.voiceId) : undefined;
@@ -57,7 +87,7 @@ export const browserSpeechOutput: SpeechOutput = {
       u.voice = voice;
       u.lang = voice.lang;
     } else {
-      u.lang = params.lang;
+      u.lang = params.lang; // no matching voice: the engine picks its own default for this language
     }
     u.pitch = params.pitch;
     u.rate = params.rate;
@@ -65,7 +95,14 @@ export const browserSpeechOutput: SpeechOutput = {
     u.onstart = handlers.onStart;
     u.onend = handlers.onEnd;
     u.onerror = (e: any) => handlers.onError(String(e?.error ?? "error"));
+    if (handlers.onBoundary) {
+      const cb = handlers.onBoundary;
+      u.onboundary = (e: SpeechSynthesisEvent) => {
+        if (!e.name || e.name === "word") cb({ charIndex: e.charIndex, charLength: (e as any).charLength });
+      };
+    }
     s.speak(u);
+    return { voice: voice ? { id: voiceId(voice), name: voice.name, lang: voice.lang, localService: !!voice.localService, isDefault: !!voice.default } : null };
   },
   cancel() {
     engine()?.cancel();

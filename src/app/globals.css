@@ -18208,6 +18208,7 @@ button.status-chip-trigger[aria-expanded="true"] {
 @keyframes vt-bar { 0%, 100% { height: 4px; } 50% { height: 15px; } }
 @media (prefers-reduced-motion: reduce) { .assistant-orb-activity i { animation: none !important; height: 9px; } }
 .assistant-orb-voicebar { display: flex; align-items: center; justify-content: center; gap: 0.45rem; flex-shrink: 0; }
+@media (pointer: coarse) and (max-width: 420px) { .assistant-orb-voicebar { gap: 0.1rem; } .assistant-orb-voicebar .assistant-orb-voice--inline { min-width: 40px; min-height: 40px; } }
 .assistant-orb-voice--end { color: #ff9a9a; }
 .assistant-orb-voice--end:hover:not(:disabled) { background-color: rgba(220, 38, 38, 0.3); }
 .assistant-orb-vs { width: 100%; height: 100%; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.45rem; font-size: 0.78rem; }
@@ -18251,3 +18252,199 @@ button.status-chip-trigger[aria-expanded="true"] {
 .vs-card-text { text-align: left; }
 .vs-card-text strong, .vs-card-desc, .vs-card-badge { text-align: left; }
 .assistant-orb-vs h2 { font-size: 0.82rem; line-height: 1.1; padding-right: 2rem; }
+
+/* STAN-VOICE-04: tabs, accent browser, stop control, chips. */
+.assistant-orb-vs .vs-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; }
+.vs-stop { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.68rem; font-weight: 600; padding: 0.22rem 0.6rem; border-radius: 999px; border: 1px solid rgba(255, 154, 154, 0.55); color: #ff9a9a; background-color: rgba(220, 38, 38, 0.12); white-space: nowrap; }
+.vs-stop:disabled { opacity: 0.35; }
+.vs-tabs { display: flex; gap: 0.3rem; justify-content: center; flex-shrink: 0; }
+.vs-tab { font-size: 0.72rem; font-weight: 600; padding: 0.2rem 0.8rem; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.2); background-color: rgba(255, 255, 255, 0.05); color: rgba(255, 255, 255, 0.8); }
+.vs-tab[data-active="true"] { border-color: #ffd36e; color: #ffd36e; background-color: rgba(255, 211, 110, 0.12); }
+.vs-card-meta { font-size: 0.62rem; opacity: 0.72; text-align: left; overflow-wrap: anywhere; }
+.vs-chip { display: inline-block; margin-left: 0.35rem; padding: 0 0.4rem; border-radius: 999px; font-size: 0.56rem; font-style: normal; font-weight: 600; border: 1px solid rgba(255, 255, 255, 0.25); opacity: 0.85; }
+.vs-chip--exp { border-color: rgba(255, 179, 71, 0.7); color: #ffb347; }
+.vs-accents { overflow-y: auto; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 0.4rem; padding-bottom: 0.5rem; overscroll-behavior: contain; }
+.vs-note--info { color: rgba(255, 255, 255, 0.7); }
+.vs-accent h3 { font-size: 0.74rem; font-weight: 700; margin-bottom: 0.2rem; text-align: left; }
+.vs-accent[data-available="false"] { opacity: 0.55; }
+.vs-card--device { grid-template-columns: 1fr auto; margin-bottom: 0.25rem; }
+.vs-note--info { font-size: 0.6rem; line-height: 1.2; margin: 0; }
+.assistant-orb-vs .vs-check { font-size: 0.68rem; }
+.vs-card-text strong { overflow-wrap: anywhere; }
+.assistant-orb-vs .vs-note.vs-note--info { color: rgba(255, 255, 255, 0.7); }
+.vs-lastplayed { font-size: 0.6rem; opacity: 0.75; text-align: center; flex-shrink: 0; }
+.vs-lastplayed[data-source="engine-default"] { color: #ffb347; opacity: 1; }
+
+/* STAN-VOICE-06: expressive face layer (Assistant circle only). Eyes + mouth are vector overlays on the sprite's
+   idle frame; every animation below is bound to a real state (recognition active, request in flight, playback). */
+.stan-mascot[data-expressive="true"] .stan-mascot-sprite { animation: none !important; background-position: 0 0 !important; }
+.stan-face { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.sf-visor { fill: #05060c; }
+.sf-eye { fill: #5fdcff; filter: drop-shadow(0 0 3px rgba(80, 210, 255, 0.9)); transform-box: fill-box; transform-origin: center; transition: transform 0.2s ease, opacity 0.25s ease; }
+.sf-eyes { transform-box: view-box; }
+.sf-m, .sf-tongue { display: none; }
+.sf-m { fill: #2a0b15; }
+.sf-tongue { fill: #e2677f; }
+.stan-face[data-mouth="small"] .sf-m-small,
+.stan-face[data-mouth="wide"] .sf-m-wide,
+.stan-face[data-mouth="wide"] .sf-tongue,
+.stan-face[data-mouth="round"] .sf-m-round { display: block; }
+
+/* Idle: relaxed, natural blinking, gentle floating (the existing bob). */
+.stan-mascot[data-expressive="true"][data-state="idle"] .sf-eye { animation: sf-blink 5s ease-in-out infinite; }
+.stan-mascot[data-expressive="true"][data-state="idle"] .stan-mascot-body { animation: stan-bob 4s ease-in-out infinite; }
+/* Listening: attentive (wider) eyes, slow head tilts with an occasional nod, soft cyan halo, mouth closed. */
+.stan-mascot[data-expressive="true"][data-state="listening"] .sf-eye { transform: scale(1.14); animation: sf-blink 6.5s ease-in-out infinite; }
+.stan-mascot[data-expressive="true"][data-state="listening"] .stan-mascot-body { animation: stan-listen 7s ease-in-out infinite; }
+.stan-mascot[data-expressive="true"][data-state="listening"] .stan-mascot-sprite { animation: sf-halo 1.9s ease-in-out infinite !important; }
+/* Thinking: eyes narrowed and glancing up and aside, three dots pulsing; no speaking or listening motion. */
+.stan-mascot[data-expressive="true"][data-state="thinking"] .sf-eye,
+.stan-mascot[data-expressive="true"][data-state="acting"] .sf-eye { transform: scaleY(0.72); }
+.stan-mascot[data-expressive="true"][data-state="thinking"] .sf-eyes,
+.stan-mascot[data-expressive="true"][data-state="acting"] .sf-eyes { animation: sf-glance 3.2s ease-in-out infinite; }
+.sf-dots circle { fill: #9fb0ff; opacity: 0.25; animation: sf-dot 1.2s ease-in-out infinite; }
+.sf-dots circle:nth-child(2) { animation-delay: 0.2s; }
+.sf-dots circle:nth-child(3) { animation-delay: 0.4s; }
+/* Speaking: natural blinking and the existing gentle movement; the mouth follows the speech (see data-mouth-source). */
+.stan-mascot[data-expressive="true"][data-state="speaking"] .sf-eye { animation: sf-blink 4.2s ease-in-out infinite; }
+/* Paused: calm, eyes softly closed and dim, no motion at all, pause bars above the head. */
+.stan-mascot[data-expressive="true"][data-state="paused"] .stan-mascot-body { animation: none; }
+.stan-mascot[data-expressive="true"][data-state="paused"] .sf-eye { transform: scaleY(0.16); opacity: 0.6; }
+.sf-pause rect { fill: #ffd36e; opacity: 0.9; }
+
+/* Mouth with no word-timing from the engine: an identified approximation (cycling shapes), only while audio plays. */
+.stan-face[data-mouth-source="approx"] .sf-m-small,
+.stan-face[data-mouth-source="approx"] .sf-m-wide,
+.stan-face[data-mouth-source="approx"] .sf-tongue,
+.stan-face[data-mouth-source="approx"] .sf-m-round { display: block; opacity: 0; }
+.stan-face[data-mouth-source="approx"] .sf-m-small { animation: sf-approx-small 0.62s steps(1, end) infinite; }
+.stan-face[data-mouth-source="approx"] .sf-m-wide,
+.stan-face[data-mouth-source="approx"] .sf-tongue { animation: sf-approx-wide 0.62s steps(1, end) infinite; }
+.stan-face[data-mouth-source="approx"] .sf-m-round { animation: sf-approx-round 0.62s steps(1, end) infinite; }
+
+@keyframes sf-blink { 0%, 91%, 100% { transform: scaleY(1); } 94%, 97% { transform: scaleY(0.08); } }
+@keyframes sf-glance { 0%, 100% { transform: translate(-4px, -5px); } 50% { transform: translate(6px, -4px); } }
+@keyframes sf-dot { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+@keyframes sf-halo { 0%, 100% { filter: drop-shadow(0 0 3px rgba(95, 220, 255, 0.25)); } 50% { filter: drop-shadow(0 0 12px rgba(95, 220, 255, 0.85)); } }
+@keyframes stan-listen { 0%, 40%, 100% { transform: rotate(-3deg); } 20% { transform: rotate(3deg) translateY(-1%); } 62% { transform: rotate(-3deg) translateY(2.5%); } 68% { transform: rotate(-3deg) translateY(0); } 72% { transform: rotate(-3deg) translateY(2.5%); } 78% { transform: rotate(-3deg); } }
+@keyframes sf-approx-small { 0%, 45% { opacity: 1; } 20%, 60%, 100% { opacity: 0; } }
+@keyframes sf-approx-wide { 20%, 45% { opacity: 1; } 0%, 46%, 100% { opacity: 0; } }
+@keyframes sf-approx-round { 60%, 75% { opacity: 1; } 0%, 59%, 76%, 100% { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .stan-mascot[data-expressive="true"] .sf-eye,
+  .stan-mascot[data-expressive="true"] .sf-eyes,
+  .stan-mascot[data-expressive="true"] .stan-mascot-body,
+  .stan-mascot[data-expressive="true"] .stan-mascot-sprite,
+  .sf-dots circle,
+  .stan-face[data-mouth-source="approx"] .sf-m-small,
+  .stan-face[data-mouth-source="approx"] .sf-m-wide,
+  .stan-face[data-mouth-source="approx"] .sf-tongue,
+  .stan-face[data-mouth-source="approx"] .sf-m-round { animation: none !important; }
+  .stan-mascot[data-expressive="true"][data-state="listening"] .stan-mascot-sprite { filter: drop-shadow(0 0 8px rgba(95, 220, 255, 0.6)); }
+  .sf-dots circle { opacity: 0.8; }
+  /* No word timing and no motion: a single, still, slightly open mouth while audio plays. */
+  .stan-face[data-mouth-source="approx"] .sf-m-small { opacity: 1; }
+}
+
+/* ---- STAN-VOICE-06: Stan is the voice control; compact expandable input ---- */
+.stan-tap {
+  position: relative;
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 50% 50% 40% 40%;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  min-width: 48px;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+}
+.stan-tap:focus-visible { outline: 3px solid #9bb4ff; outline-offset: 3px; }
+.stan-tap:active { transform: scale(0.97); }
+.stan-tap[aria-disabled="true"] { cursor: progress; }
+.stan-tap[data-state="listening"] { filter: drop-shadow(0 0 14px rgba(110, 200, 255, 0.55)); }
+.stan-tap[data-state="speaking"] { filter: drop-shadow(0 0 12px rgba(255, 210, 120, 0.45)); }
+
+.stan-compact { display: flex; align-items: center; gap: 0.4rem; }
+.stan-compact textarea {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  line-height: 1.35;
+  padding: 0.65rem 0.9rem;
+  font-size: 16px; /* 16px stops iOS from zooming the page on focus */
+  border-radius: 22px;
+  transition: border-color 0.15s, background 0.15s;
+}
+.stan-compact[data-expanded="true"] textarea { border-radius: 18px; background: rgba(255, 255, 255, 0.1); }
+.stan-compact-send {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #0d0f1c;
+  background-color: #fff;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.stan-compact-send:disabled { opacity: 0.4; cursor: default; }
+.stan-compact-send:focus-visible { outline: 3px solid #9bb4ff; outline-offset: 2px; }
+
+@media (pointer: coarse) {
+  .assistant-orb-voice--inline { min-width: 44px; min-height: 44px; }
+}
+/* While the on-screen keyboard is open the visual viewport shrinks: keep the panel inside it. */
+.assistant-orb { max-height: var(--vvh, 100dvh); }
+@media (prefers-reduced-motion: reduce) {
+  .stan-tap:active { transform: none; }
+  .stan-compact textarea { transition: none; }
+}
+
+/* Short screens: while the field is open the circle has no room for the secondary buttons; they return when it collapses. */
+@media (max-height: 700px) {
+  .assistant-orb:has(.stan-compact[data-expanded="true"]) .assistant-orb-actions { display: none; }
+}
+@media (pointer: coarse) and (max-width: 420px) and (max-height: 700px) { .assistant-orb-transcript { min-height: 2.6rem; } }
+
+/* ---- STAN-UI-07: Stan about 80% larger inside the (unchanged) circle ----
+   Typing view: was clamp(104px, 31% of the circle, 170px) -> now 56.7% of the circle, max 306px, centred in the upper part with
+   his status directly beneath. The title/tagline no longer sit beside him (no room); they stay for screen readers.
+   Voice view: was a fixed 84px -> now 28% of the circle, max 151px. The face layer scales with the character. */
+.assistant-orb-face:has(.assistant-orb-head) { padding-top: 5%; }
+.assistant-orb-head {
+  grid-template-columns: 1fr;
+  grid-template-areas: "mascot" "pill";
+  justify-items: center;
+  justify-content: stretch;
+  padding-right: 0;
+  row-gap: 0.1rem;
+}
+.assistant-orb-head .stan-orb-mascot { margin: 0; }
+.assistant-orb-head .stan-tap { grid-area: mascot; justify-self: center; }
+.assistant-orb-head .assistant-orb-status { align-self: center; margin-top: 0; justify-self: center; }
+.assistant-orb-head .assistant-orb-head-text {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.stan-mascot.stan-orb-mascot {
+  --stan-h: clamp(150px, calc(var(--orb-size) * 0.567), 306px);
+}
+.stan-mascot.stan-voice-mascot {
+  --stan-h: clamp(84px, calc(var(--orb-size) * 0.28), 151px);
+  height: var(--stan-h) !important;
+  width: calc(var(--stan-h) * 0.7917) !important;
+}
+.assistant-orb-vhead { gap: 0.1rem; }
+.assistant-orb-face:has(.assistant-orb-vhead) { padding-top: 8%; }
+.assistant-orb-transcript { min-height: 3rem; }
+@media (pointer: coarse) and (max-width: 420px) {
+  .assistant-orb-face:has(.assistant-orb-head) { padding-top: 3.5%; padding-bottom: 9%; gap: 0.3rem; }
+  .assistant-orb-actions .assistant-orb-voice--inline { min-width: 38px; min-height: 38px; width: 38px; height: 38px; }
+}

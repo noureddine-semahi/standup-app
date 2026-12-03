@@ -69,6 +69,21 @@ export const ASSISTANT_TOOLS = [
     },
   },
   {
+    name: "edit_checklist",
+    description:
+      "Change the checklist of an existing goal: check off items, uncheck them, remove them, or add new ones. Name items by their text as shown in that goal's checklist (a few words is enough, e.g. 'milk'). Use all=true with no items to check/uncheck/remove every item. Marking the whole goal done is update_goal_status, not this.",
+    input_schema: {
+      type: "object",
+      properties: {
+        goal_id: { type: "string", description: "The id of the goal, from the provided goal list." },
+        action: { type: "string", enum: ["check", "uncheck", "remove", "add"], description: "What to do with the items." },
+        items: { type: "array", items: { type: "string" }, description: "Item texts to act on (for 'add', the new items)." },
+        all: { type: "boolean", description: "Apply to every item in the checklist (only with check, uncheck or remove, and no items)." },
+      },
+      required: ["goal_id", "action"],
+    },
+  },
+  {
     name: "remove_goal",
     description:
       "Permanently delete a goal — use this when the user asks to remove, delete, or get rid of a goal entirely (not reschedule it, not move it to Backlog). This cannot be undone, and any notes, checklist items, or attached files on the goal are permanently deleted with it.",

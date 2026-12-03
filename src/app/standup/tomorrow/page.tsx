@@ -90,6 +90,7 @@ import GlassSlider, { type SliderTone } from "@/components/GlassSlider";
 import GoalCardControls, { closeGoalCardPills } from "@/components/GoalCardControls";
 import ConfirmRemoveModal from "@/components/ConfirmRemoveModal";
 import AddFlowModal from "@/components/AddFlowModal";
+import AssistantPanel from "@/components/AssistantPanel";
 import { loadCardPresentation, saveCardPresentation } from "@/lib/cardPresentationStorage";
 import { buildGoalTimeline } from "@/lib/goalTimeline";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
@@ -98,7 +99,7 @@ import { FREE_LIMITS } from "@/lib/entitlements";
 import { isGoalLimitError } from "@/lib/goalLimit";
 import { statusLabel } from "@/lib/goalStatus";
 import StatusIcon from "@/components/StatusIcon";
-import { Link2, Plus, Sun, X, MessageCircle, Redo2, Lock, Unlock, Ticket, CheckCircle2, Check, ChevronDown, ChevronUp, ChevronRight, UserPlus, Target, Trash2, ArrowRightLeft, Clock, EyeOff, CalendarDays, LayoutDashboard, Wrench } from "lucide-react";
+import { Link2, Plus, Sun, X, MessageCircle, Redo2, Lock, Unlock, Ticket, CheckCircle2, Check, ChevronDown, ChevronUp, ChevronRight, UserPlus, Target, Trash2, ArrowRightLeft, Clock, EyeOff, CalendarDays, LayoutDashboard, Wrench, Sparkles } from "lucide-react";
 
 export default function TomorrowGoalsPage() {
   const { t } = useLanguage();
@@ -183,6 +184,8 @@ export default function TomorrowGoalsPage() {
   // (true) until localStorage says otherwise, read only after mount
   // since localStorage doesn't exist during SSR.
   const [barExpanded, setBarExpanded] = useState(true);
+  // The Assistant pop-up, opened from the pill on the bottom bar.
+  const [showAssistant, setShowAssistant] = useState(false);
   useEffect(() => {
     try {
       const stored = window.localStorage.getItem("standup-tomorrow-bar-expanded");
@@ -2998,6 +3001,15 @@ export default function TomorrowGoalsPage() {
               <div ref={barRef} className="fixed-action-bar tomorrow-fixed-bar" data-expanded={barExpanded}>
                 <button
                   type="button"
+                  onClick={() => setShowAssistant(true)}
+                  className="bar-assistant-btn"
+                  data-testid="bar-assistant-btn"
+                >
+                  <Sparkles size={14} />
+                  <span>{t("dashboard.assistant")}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={toggleBarExpanded}
                   className="fixed-bar-toggle"
                   data-collapsed={!barExpanded}
@@ -3035,7 +3047,11 @@ export default function TomorrowGoalsPage() {
             fixed bar, whose contents unmount when the bar is collapsed) and stays open after a
             Task is created so several can be added in a row; it only closes on an explicit
             dismissal (X / Done / Esc / backdrop). */}
-        <AddFlowModal
+        {showAssistant && (
+        <AssistantPanel onClose={() => setShowAssistant(false)} onActionTaken={() => refresh({ silent: true })} />
+      )}
+
+      <AddFlowModal
           open={addFlowStep !== "closed" && !locked}
           onClose={resetAddFlow}
           step={addFlowStep === "goal" ? "goal" : "task"}

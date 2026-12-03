@@ -26,6 +26,7 @@ import { loadCardPresentation, saveCardPresentation } from "@/lib/cardPresentati
 import { computeRevealScroll } from "@/lib/revealAboveBar";
 import ConfirmRemoveModal from "@/components/ConfirmRemoveModal";
 import AddFlowModal from "@/components/AddFlowModal";
+import AssistantPanel from "@/components/AssistantPanel";
 import MarqueeText from "@/components/MarqueeText";
 import GoalTypeSelect from "@/components/GoalTypeSelect";
 import GoalTypeInfoModal from "@/components/GoalTypeInfoModal";
@@ -101,7 +102,7 @@ import {
   ClipboardList, CheckCircle2, Settings2, Ban, XCircle, MinusCircle, CalendarClock, Check,
   Clock, Link2, Plus, CalendarPlus, SquareCheck, Square, MessageCircle,
   AlarmClock, Hourglass, Lock, Unlock, Ticket, X, ChevronUp, ChevronDown, UserPlus,
-  Target, Trash2, ChevronRight, TriangleAlert, Share2, CalendarDays, LayoutDashboard, Wrench, Circle,
+  Target, Trash2, ChevronRight, TriangleAlert, Share2, CalendarDays, LayoutDashboard, Wrench, Circle, Sparkles,
 } from "lucide-react";
 import { notifyPointsUpdated } from "@/lib/pointsBus";
 import { notifyNotificationsUpdated } from "@/lib/notificationsBus";
@@ -372,6 +373,8 @@ export default function TodayPage() {
   // localStorage says otherwise, read only after mount since
   // localStorage doesn't exist during SSR.
   const [barExpanded, setBarExpanded] = useState(true);
+  // The Assistant pop-up, opened from the pill on the bottom bar.
+  const [showAssistant, setShowAssistant] = useState(false);
   useEffect(() => {
     try {
       const stored = window.localStorage.getItem("standup-today-bar-expanded");
@@ -3647,6 +3650,15 @@ export default function TodayPage() {
               <div ref={barRef} className="fixed-action-bar today-fixed-bar" data-expanded={barExpanded}>
                 <button
                   type="button"
+                  onClick={() => setShowAssistant(true)}
+                  className="bar-assistant-btn"
+                  data-testid="bar-assistant-btn"
+                >
+                  <Sparkles size={14} />
+                  <span>{t("dashboard.assistant")}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={toggleBarExpanded}
                   className="fixed-bar-toggle"
                   data-collapsed={!barExpanded}
@@ -3741,6 +3753,10 @@ export default function TodayPage() {
       {/* The add flow: a detached, centred pop-up over everything, portaled to <body>. It stays
           open after a Task is created so several can be added in a row, and only closes on an
           explicit dismissal (X / Done / Esc / backdrop). */}
+      {showAssistant && (
+        <AssistantPanel onClose={() => setShowAssistant(false)} onActionTaken={() => refresh({ silent: true })} />
+      )}
+
       <AddFlowModal
         open={addFlowStep !== "closed" && !dayClosed}
         onClose={resetAddFlow}

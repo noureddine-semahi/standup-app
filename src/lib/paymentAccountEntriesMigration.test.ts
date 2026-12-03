@@ -7,7 +7,8 @@ import { join } from "path";
 const dir = join(process.cwd(), "supabase", "migrations");
 const names = readdirSync(dir);
 const file = names.find((n) => n.endsWith("_payment_account_entries.sql"))!;
-const raw = readFileSync(join(dir, file), "utf8");
+// Normalized to LF: on Windows git may check the .sql files out as CRLF, and several assertions below match across line breaks.
+const raw = readFileSync(join(dir, file), "utf8").replace(/\r\n/g, "\n");
 const code = raw.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
 const flat = code.replace(/\s+/g, " ").trim();
 const table = flat.slice(flat.indexOf("create table if not exists public.payment_account_entries"), flat.indexOf("create unique index if not exists payment_account_entries_client_key_idx"));

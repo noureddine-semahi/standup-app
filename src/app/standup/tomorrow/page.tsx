@@ -89,6 +89,7 @@ import GoalTypeInfoModal from "@/components/GoalTypeInfoModal";
 import GlassSlider, { type SliderTone } from "@/components/GlassSlider";
 import GoalCardControls, { closeGoalCardPills } from "@/components/GoalCardControls";
 import ConfirmRemoveModal from "@/components/ConfirmRemoveModal";
+import AddFlowModal from "@/components/AddFlowModal";
 import { loadCardPresentation, saveCardPresentation } from "@/lib/cardPresentationStorage";
 import { buildGoalTimeline } from "@/lib/goalTimeline";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
@@ -382,7 +383,7 @@ export default function TomorrowGoalsPage() {
   // before -- this whole action row still renders twice (desktop inline +
   // mobile portal), and a shared ref would get fought over by both
   // physical mounts.
-  type AddFlowStep = "closed" | "choice" | "task" | "goal";
+  type AddFlowStep = "closed" | "task" | "goal";
   const [addFlowStep, setAddFlowStep] = useState<AddFlowStep>("closed");
 
   // Standalone Task form.
@@ -390,6 +391,10 @@ export default function TomorrowGoalsPage() {
   const [newTaskPriority, setNewTaskPriority] = useState(DEFAULT_PRIORITY);
   const [creatingTask, setCreatingTask] = useState(false);
   const [taskCreateError, setTaskCreateError] = useState<string | null>(null);
+  // The add flow is a pop-up that stays open across creations (see AddFlowModal):
+  // titles created since it opened, and the title input so focus can return to it.
+  const [addedTitles, setAddedTitles] = useState<string[]>([]);
+  const newTaskInputRef = useRef<HTMLInputElement | null>(null);
 
   // Major Goal form — goal title + >=2 task rows (title + priority each).
   const [newGoalTitle, setNewGoalTitle] = useState("");
@@ -418,8 +423,14 @@ export default function TomorrowGoalsPage() {
   const [creatingGoal, setCreatingGoal] = useState(false);
   const [goalCreateError, setGoalCreateError] = useState<string | null>(null);
 
+  // Keeps the pop-up ready for the next Task: refocus the title once a create settles (and when it opens).
+  useEffect(() => {
+    if (addFlowStep === "task" && !creatingTask) newTaskInputRef.current?.focus();
+  }, [addFlowStep, creatingTask]);
+
   function resetAddFlow() {
     setAddFlowStep("closed");
+    setAddedTitles([]);
     setNewTaskTitle("");
     setNewTaskPriority(DEFAULT_PRIORITY);
     setTaskCreateError(null);
@@ -470,9 +481,15 @@ export default function TomorrowGoalsPage() {
         clearTimeout(autosaveTimerRef.current);
         autosaveTimerRef.current = null;
       }
-      if (!appendDraftRow({ title, priority: newTaskPriority, outcome_goal_id: null })) return;
+      if (!appendDraftRow({ title, priority: newTaskPriority, outcome_goal_id: null })) {
+        setTaskCreateError(t("tomorrow.maxGoals", { max: MAX_GOALS }));
+        return;
+      }
       await persistGoals(true);
-      resetAddFlow();
+      // The pop-up stays open so several Tasks can be added in a row: log this one and clear the form.
+      setAddedTitles((prev) => [...prev, title]);
+      setNewTaskTitle("");
+      setNewTaskPriority(DEFAULT_PRIORITY);
     } catch (e: any) {
       setTaskCreateError(e?.message ?? t("tomorrow.taskCreateFailed"));
     } finally {
@@ -2889,18 +2906,16 @@ export default function TomorrowGoalsPage() {
                   <CheckCircle2 size={13} className="flex-shrink-0 mr-1" />
                   {t("nav.reviewToday")}
                 </Link>
-                {addFlowStep === "closed" && (
-                  <button
-                    className="btn standup-metal-btn standup-metal-btn--accent hover-scale tomorrow-toolbar-btn"
-                    onClick={() => setAddFlowStep("choice")}
-                    disabled={!canAddMore}
-                    title={
-                      goals.length >= MAX_GOALS ? t("tomorrow.maxCommitmentsReached", { max: MAX_GOALS }) : ""
-                    }
-                  >
-                    {t("tomorrow.addTaskTrigger")}
-                  </button>
-                )}
+                <button
+                  className="btn standup-metal-btn standup-metal-btn--accent hover-scale tomorrow-toolbar-btn"
+                  onClick={() => setAddFlowStep("task")}
+                  disabled={!canAddMore}
+                  title={
+                    goals.length >= MAX_GOALS ? t("tomorrow.maxCommitmentsReached", { max: MAX_GOALS }) : ""
+                  }
+                >
+                  {t("tomorrow.addTaskTrigger")}
+                </button>
 
                 {!coveredByPass && (
                   <button
@@ -2938,335 +2953,7 @@ export default function TomorrowGoalsPage() {
                     )}
                   </button>
                 )}
-
-                {addFlowStep === "choice" && (
-                  <div className="inline-flex items-center gap-1.5 flex-wrap" style={{ gridColumn: "1 / -1" }}>
-                    <button
-                      type="button"
-                      className="btn standup-metal-btn hover-scale"
-                      style={{ padding: "0.45rem 0.7rem", fontSize: "0.8rem" }}
-                      onClick={() => setAddFlowStep("task")}
-                    >
-                      {t("tomorrow.addChoiceTask")}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn standup-metal-btn hover-scale"
-                      style={{ padding: "0.45rem 0.7rem", fontSize: "0.8rem" }}
-                      onClick={() => setAddFlowStep("goal")}
-                    >
-                      <Target size={13} className="inline -mt-0.5 mr-1" />
-                      {t("tomorrow.addChoiceGoal")}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn hover-scale"
-                      style={{ padding: "0.45rem 0.55rem" }}
-                      onClick={resetAddFlow}
-                      title={t("tomorrow.neverMind")}
-                      aria-label={t("tomorrow.neverMind")}
-                    >
-                      <X size={13} />
-                    </button>
-                  </div>
-                )}
               </div>
-
-              {/* Goal Engine Phase 4C — Standalone Task structured form:
-                  title (required) + the same priority-select control/
-                  pattern every task card already uses. Saved through the
-                  normal draft-row + persistGoals/upsertGoals path, not a
-                  separate insert -- no new save logic. */}
-              {addFlowStep === "task" && (
-                <div className="mt-2 space-y-2 tomorrow-task-composer">
-                  {/* Priority leads the title, same as every saved Task
-                      card's own header row (see the identical pattern
-                      above) -- a compact 34px tag attached to the task
-                      instead of a control stranded at the far edge of a
-                      wide row. Same select/handler, only its position
-                      changed, so the composer reads as a pre-save version
-                      of the real card rather than a separate layout. */}
-                  <div className="flex items-start gap-2">
-                    <select
-                      value={newTaskPriority}
-                      disabled={creatingTask}
-                      onChange={(e) => setNewTaskPriority(Number(e.target.value))}
-                      className="priority-select"
-                      style={{
-                        "--p-bg": getPriorityMeta(newTaskPriority).bg,
-                        "--p-border": getPriorityMeta(newTaskPriority).border,
-                        "--p-color": getPriorityMeta(newTaskPriority).color,
-                        flexShrink: 0,
-                      } as React.CSSProperties}
-                    >
-                      {[1, 2, 3, 4, 5].map((v) => (
-                        <option key={v} value={v}>
-                          P{v}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      value={newTaskTitle}
-                      disabled={creatingTask}
-                      onChange={(e) => setNewTaskTitle(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          handleCreateStandaloneTask();
-                        }
-                      }}
-                      placeholder={t("tomorrow.taskTitlePlaceholder")}
-                      autoFocus
-                      className="flex-1 min-w-0 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-white placeholder:text-white/40 outline-none focus:border-white/25 disabled:opacity-50"
-                    />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      className="btn standup-metal-btn standup-metal-btn--accent hover-scale"
-                      style={{ padding: "0.4rem 0.75rem", fontSize: "0.8rem" }}
-                      disabled={creatingTask || !newTaskTitle.trim()}
-                      onClick={handleCreateStandaloneTask}
-                    >
-                      {creatingTask ? t("tomorrow.creatingTask") : t("tomorrow.createTaskButton")}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn hover-scale"
-                      style={{ padding: "0.4rem 0.55rem" }}
-                      disabled={creatingTask}
-                      onClick={resetAddFlow}
-                      title={t("tomorrow.neverMind")}
-                      aria-label={t("tomorrow.neverMind")}
-                    >
-                      <X size={13} />
-                    </button>
-                  </div>
-                  {taskCreateError && <div className="text-[11px] text-red-400">{taskCreateError}</div>}
-                </div>
-              )}
-
-              {/* Goal Engine Phase 4C — Major Goal structured form: Goal
-                  title + at least 2 valid Tasks (each title + priority,
-                  same pattern as above). createOutcomeGoal() first, then
-                  each valid task is appended as a normal draft row with
-                  outcome_goal_id already set to the new Goal, saved
-                  through the same persistGoals/upsertGoals path. Once
-                  outcomeGoals/goals update, Phase 4B's existing Goal-card
-                  grouping renders it with its Tasks nested automatically
-                  -- no separate render path needed here. */}
-              {addFlowStep === "goal" && (
-                <div className="mt-2 space-y-2">
-                  <GoalTypeSelect
-                    value={newGoalType}
-                    disabled={creatingGoal}
-                    onChange={(v) => {
-                      setNewGoalType(v);
-                      setGoalTypeInfo(v);
-                    }}
-                  />
-                  <input
-                    type="text"
-                    value={newGoalTitle}
-                    disabled={creatingGoal}
-                    onChange={(e) => setNewGoalTitle(e.target.value)}
-                    placeholder={t("tomorrow.goalTitlePlaceholder")}
-                    autoFocus
-                    className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-white placeholder:text-white/40 outline-none focus:border-white/25 disabled:opacity-50"
-                  />
-
-                  {/* Goal Engine Phase 2D-3A: same Target Setup as
-                      Today's creation flow -- see its own comment for
-                      why switching types never clears this state. */}
-                  {newGoalType === "target" && (
-                    <div className="space-y-2">
-                      <div className="text-[11px] uppercase tracking-wide text-white/40 font-semibold">
-                        {t("goalDetail.targetSetupLabel")}
-                      </div>
-                      <label className="block text-[11px] text-white/40">
-                        {t("goalDetail.editTargetValueLabel")} *
-                      </label>
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        step="any"
-                        value={newGoalTargetValue}
-                        disabled={creatingGoal}
-                        onChange={(e) => setNewGoalTargetValue(e.target.value)}
-                        className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-white outline-none focus:border-white/25 disabled:opacity-50"
-                      />
-                      <label className="block text-[11px] text-white/40">
-                        {t("goalDetail.editCurrentValueLabel")}
-                      </label>
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        step="any"
-                        value={newGoalCurrentValue}
-                        disabled={creatingGoal}
-                        onChange={(e) => setNewGoalCurrentValue(e.target.value)}
-                        className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-white outline-none focus:border-white/25 disabled:opacity-50"
-                      />
-                      <label className="block text-[11px] text-white/40">
-                        {t("goalDetail.editTargetUnitLabel")}
-                      </label>
-                      <input
-                        type="text"
-                        value={newGoalTargetUnit}
-                        disabled={creatingGoal}
-                        onChange={(e) => setNewGoalTargetUnit(e.target.value)}
-                        className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-white outline-none focus:border-white/25 disabled:opacity-50"
-                      />
-                    </div>
-                  )}
-
-                  {/* Goal Engine Phase 2D-5C: same Recurring Setup as
-                      Today's creation flow -- see its own comment for
-                      why switching types never clears this state. */}
-                  {newGoalType === "recurring" && (
-                    <div className="space-y-2">
-                      <div className="text-[11px] uppercase tracking-wide text-white/40 font-semibold">
-                        {t("recurringSetup.label")}
-                      </div>
-                      <label className="block text-[11px] text-white/40">{t("recurringSetup.repeatLabel")}</label>
-                      <select
-                        value={newGoalRecurrenceFrequency}
-                        disabled={creatingGoal}
-                        onChange={(e) => setNewGoalRecurrenceFrequency(e.target.value as RecurrenceFrequency)}
-                        className="appearance-none w-full rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-white font-bold outline-none focus:border-white/25 disabled:opacity-50"
-                      >
-                        <option value="daily">{t("recurringSetup.frequencyDaily")}</option>
-                        <option value="weekly">{t("recurringSetup.frequencyWeekly")}</option>
-                        <option value="monthly">{t("recurringSetup.frequencyMonthly")}</option>
-                      </select>
-                      <label className="block text-[11px] text-white/40">{t("recurringSetup.startsLabel")}</label>
-                      <input
-                        type="date"
-                        value={newGoalRecurrenceStartDate}
-                        disabled={creatingGoal}
-                        onChange={(e) => setNewGoalRecurrenceStartDate(e.target.value)}
-                        className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-white outline-none focus:border-white/25 disabled:opacity-50"
-                      />
-                      <label className="block text-[11px] text-white/40">
-                        {t("recurringSetup.targetPerCycleLabel")} ({t("recurringSetup.optionalHint")})
-                      </label>
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        step="1"
-                        min="1"
-                        value={newGoalRecurrenceTargetCount}
-                        disabled={creatingGoal}
-                        onChange={(e) => setNewGoalRecurrenceTargetCount(e.target.value)}
-                        className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-white outline-none focus:border-white/25 disabled:opacity-50"
-                      />
-                    </div>
-                  )}
-
-                  <div className="text-[11px] uppercase tracking-wide text-white/40 font-semibold">
-                    {t("tomorrow.goalTasksLabel")}
-                  </div>
-                  <div className="space-y-2">
-                    {newGoalTasks.map((tk, i) => (
-                      <div key={i} className="flex items-center gap-2">
-                        {/* Priority leads the title, same as every saved
-                            Task card and the Standalone Task composer
-                            (see their identical pattern). Same select/
-                            handler, only its position changed. */}
-                        <select
-                          value={tk.priority}
-                          disabled={creatingGoal}
-                          onChange={(e) =>
-                            setNewGoalTasks((prev) =>
-                              prev.map((x, j) => (j === i ? { ...x, priority: Number(e.target.value) } : x))
-                            )
-                          }
-                          className="priority-select"
-                          style={{
-                            "--p-bg": getPriorityMeta(tk.priority).bg,
-                            "--p-border": getPriorityMeta(tk.priority).border,
-                            "--p-color": getPriorityMeta(tk.priority).color,
-                            flexShrink: 0,
-                          } as React.CSSProperties}
-                        >
-                          {[1, 2, 3, 4, 5].map((v) => (
-                            <option key={v} value={v}>
-                              P{v}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="text"
-                          value={tk.title}
-                          disabled={creatingGoal}
-                          onChange={(e) =>
-                            setNewGoalTasks((prev) =>
-                              prev.map((x, j) => (j === i ? { ...x, title: e.target.value } : x))
-                            )
-                          }
-                          placeholder={t("tomorrow.goalTaskPlaceholder", { n: i + 1 })}
-                          className="flex-1 min-w-0 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-white placeholder:text-white/40 outline-none focus:border-white/25 disabled:opacity-50"
-                        />
-                        {newGoalTasks.length > 2 && (
-                          <button
-                            type="button"
-                            disabled={creatingGoal}
-                            onClick={() => setNewGoalTasks((prev) => prev.filter((_, j) => j !== i))}
-                            className="btn flex-shrink-0"
-                            style={{ padding: "0.35rem" }}
-                            title={t("tomorrow.removeGoalTask")}
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={creatingGoal}
-                    onClick={() => setNewGoalTasks((prev) => [...prev, { title: "", priority: DEFAULT_PRIORITY }])}
-                    className="btn standup-metal-btn hover-scale inline-flex items-center gap-1.5"
-                    style={{ padding: "0.3rem 0.6rem", fontSize: "0.75rem" }}
-                  >
-                    {t("tomorrow.addAnotherGoalTask")}
-                  </button>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      className="btn standup-metal-btn standup-metal-btn--accent hover-scale"
-                      style={{ padding: "0.4rem 0.75rem", fontSize: "0.8rem" }}
-                      disabled={!canCreateMajorGoal}
-                      onClick={handleCreateMajorGoal}
-                      title={
-                        !newGoalTitle.trim()
-                          ? t("tomorrow.goalNeedsTitle")
-                          : validGoalTaskCount < 2
-                          ? t("tomorrow.goalNeedsTwoTasks")
-                          : !recurringSetupValid
-                          ? t("recurringSetup.invalidSetup")
-                          : ""
-                      }
-                    >
-                      {creatingGoal ? t("tomorrow.creatingGoal") : t("tomorrow.createGoalButton")}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn hover-scale"
-                      style={{ padding: "0.4rem 0.55rem" }}
-                      disabled={creatingGoal}
-                      onClick={resetAddFlow}
-                      title={t("tomorrow.neverMind")}
-                      aria-label={t("tomorrow.neverMind")}
-                    >
-                      <X size={13} />
-                    </button>
-                  </div>
-                  {goalCreateError && <div className="text-[11px] text-red-400">{goalCreateError}</div>}
-                </div>
-              )}
 
               {/* Navigation tier — Calendar/Tools/Dashboard, same shortcuts
                   Today's own fixed command bar already gives (plus Tools,
@@ -3343,6 +3030,316 @@ export default function TomorrowGoalsPage() {
             {t("tomorrow.planIsPart1")}<b>{planStatus}</b>{t("tomorrow.planIsPart2")}
           </div>
         )}
+
+        {/* The add flow: a detached, centred pop-up over everything. It lives here (not in the
+            fixed bar, whose contents unmount when the bar is collapsed) and stays open after a
+            Task is created so several can be added in a row; it only closes on an explicit
+            dismissal (X / Done / Esc / backdrop). */}
+        <AddFlowModal
+          open={addFlowStep !== "closed" && !locked}
+          onClose={resetAddFlow}
+          step={addFlowStep === "goal" ? "goal" : "task"}
+          onStepChange={setAddFlowStep}
+          busy={creatingTask || creatingGoal}
+          suspendEscape={!!goalTypeInfo}
+          addedTitles={addedTitles}
+        >
+          {/* Goal Engine Phase 4C — Standalone Task structured form:
+              title (required) + the same priority-select control/
+              pattern every task card already uses. Saved through the
+              normal draft-row + persistGoals/upsertGoals path, not a
+              separate insert -- no new save logic. */}
+          {addFlowStep === "task" && (
+            <div className="mt-2 space-y-2 tomorrow-task-composer">
+              {/* Priority leads the title, same as every saved Task
+                  card's own header row (see the identical pattern
+                  above) -- a compact 34px tag attached to the task
+                  instead of a control stranded at the far edge of a
+                  wide row. Same select/handler, only its position
+                  changed, so the composer reads as a pre-save version
+                  of the real card rather than a separate layout. */}
+              <div className="flex items-start gap-2">
+                <select
+                  value={newTaskPriority}
+                  disabled={creatingTask}
+                  onChange={(e) => setNewTaskPriority(Number(e.target.value))}
+                  className="priority-select"
+                  style={{
+                    "--p-bg": getPriorityMeta(newTaskPriority).bg,
+                    "--p-border": getPriorityMeta(newTaskPriority).border,
+                    "--p-color": getPriorityMeta(newTaskPriority).color,
+                    flexShrink: 0,
+                  } as React.CSSProperties}
+                >
+                  {[1, 2, 3, 4, 5].map((v) => (
+                    <option key={v} value={v}>
+                      P{v}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  ref={newTaskInputRef}
+                  value={newTaskTitle}
+                  disabled={creatingTask}
+                  onChange={(e) => setNewTaskTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleCreateStandaloneTask();
+                    }
+                  }}
+                  placeholder={t("tomorrow.taskTitlePlaceholder")}
+                  autoFocus
+                  className="flex-1 min-w-0 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-white placeholder:text-white/40 outline-none focus:border-white/25 disabled:opacity-50"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="btn standup-metal-btn standup-metal-btn--accent hover-scale"
+                  style={{ padding: "0.4rem 0.75rem", fontSize: "0.8rem" }}
+                  disabled={creatingTask || !newTaskTitle.trim()}
+                  onClick={handleCreateStandaloneTask}
+                >
+                  {creatingTask ? t("tomorrow.creatingTask") : t("tomorrow.createTaskButton")}
+                </button>
+                <button
+                  type="button"
+                  className="btn standup-metal-btn hover-scale"
+                  style={{ padding: "0.4rem 0.75rem", fontSize: "0.8rem" }}
+                  disabled={creatingTask}
+                  onClick={resetAddFlow}
+                >
+                  {t("addModal.done")}
+                </button>
+              </div>
+              <div className="text-[11px] text-white/40">{t("addModal.addAnotherHint")}</div>
+              {taskCreateError && <div className="text-[11px] text-red-400">{taskCreateError}</div>}
+            </div>
+          )}
+
+          {/* Goal Engine Phase 4C — Major Goal structured form: Goal
+              title + at least 2 valid Tasks (each title + priority,
+              same pattern as above). createOutcomeGoal() first, then
+              each valid task is appended as a normal draft row with
+              outcome_goal_id already set to the new Goal, saved
+              through the same persistGoals/upsertGoals path. Once
+              outcomeGoals/goals update, Phase 4B's existing Goal-card
+              grouping renders it with its Tasks nested automatically
+              -- no separate render path needed here. */}
+          {addFlowStep === "goal" && (
+            <div className="mt-2 space-y-2">
+              <GoalTypeSelect
+                value={newGoalType}
+                disabled={creatingGoal}
+                onChange={(v) => {
+                  setNewGoalType(v);
+                  setGoalTypeInfo(v);
+                }}
+              />
+              <input
+                type="text"
+                value={newGoalTitle}
+                disabled={creatingGoal}
+                onChange={(e) => setNewGoalTitle(e.target.value)}
+                placeholder={t("tomorrow.goalTitlePlaceholder")}
+                autoFocus
+                className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-white placeholder:text-white/40 outline-none focus:border-white/25 disabled:opacity-50"
+              />
+
+              {/* Goal Engine Phase 2D-3A: same Target Setup as
+                  Today's creation flow -- see its own comment for
+                  why switching types never clears this state. */}
+              {newGoalType === "target" && (
+                <div className="space-y-2">
+                  <div className="text-[11px] uppercase tracking-wide text-white/40 font-semibold">
+                    {t("goalDetail.targetSetupLabel")}
+                  </div>
+                  <label className="block text-[11px] text-white/40">
+                    {t("goalDetail.editTargetValueLabel")} *
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="any"
+                    value={newGoalTargetValue}
+                    disabled={creatingGoal}
+                    onChange={(e) => setNewGoalTargetValue(e.target.value)}
+                    className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-white outline-none focus:border-white/25 disabled:opacity-50"
+                  />
+                  <label className="block text-[11px] text-white/40">
+                    {t("goalDetail.editCurrentValueLabel")}
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="any"
+                    value={newGoalCurrentValue}
+                    disabled={creatingGoal}
+                    onChange={(e) => setNewGoalCurrentValue(e.target.value)}
+                    className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-white outline-none focus:border-white/25 disabled:opacity-50"
+                  />
+                  <label className="block text-[11px] text-white/40">
+                    {t("goalDetail.editTargetUnitLabel")}
+                  </label>
+                  <input
+                    type="text"
+                    value={newGoalTargetUnit}
+                    disabled={creatingGoal}
+                    onChange={(e) => setNewGoalTargetUnit(e.target.value)}
+                    className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-white outline-none focus:border-white/25 disabled:opacity-50"
+                  />
+                </div>
+              )}
+
+              {/* Goal Engine Phase 2D-5C: same Recurring Setup as
+                  Today's creation flow -- see its own comment for
+                  why switching types never clears this state. */}
+              {newGoalType === "recurring" && (
+                <div className="space-y-2">
+                  <div className="text-[11px] uppercase tracking-wide text-white/40 font-semibold">
+                    {t("recurringSetup.label")}
+                  </div>
+                  <label className="block text-[11px] text-white/40">{t("recurringSetup.repeatLabel")}</label>
+                  <select
+                    value={newGoalRecurrenceFrequency}
+                    disabled={creatingGoal}
+                    onChange={(e) => setNewGoalRecurrenceFrequency(e.target.value as RecurrenceFrequency)}
+                    className="appearance-none w-full rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-white font-bold outline-none focus:border-white/25 disabled:opacity-50"
+                  >
+                    <option value="daily">{t("recurringSetup.frequencyDaily")}</option>
+                    <option value="weekly">{t("recurringSetup.frequencyWeekly")}</option>
+                    <option value="monthly">{t("recurringSetup.frequencyMonthly")}</option>
+                  </select>
+                  <label className="block text-[11px] text-white/40">{t("recurringSetup.startsLabel")}</label>
+                  <input
+                    type="date"
+                    value={newGoalRecurrenceStartDate}
+                    disabled={creatingGoal}
+                    onChange={(e) => setNewGoalRecurrenceStartDate(e.target.value)}
+                    className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-white outline-none focus:border-white/25 disabled:opacity-50"
+                  />
+                  <label className="block text-[11px] text-white/40">
+                    {t("recurringSetup.targetPerCycleLabel")} ({t("recurringSetup.optionalHint")})
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    step="1"
+                    min="1"
+                    value={newGoalRecurrenceTargetCount}
+                    disabled={creatingGoal}
+                    onChange={(e) => setNewGoalRecurrenceTargetCount(e.target.value)}
+                    className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-white outline-none focus:border-white/25 disabled:opacity-50"
+                  />
+                </div>
+              )}
+
+              <div className="text-[11px] uppercase tracking-wide text-white/40 font-semibold">
+                {t("tomorrow.goalTasksLabel")}
+              </div>
+              <div className="space-y-2">
+                {newGoalTasks.map((tk, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    {/* Priority leads the title, same as every saved
+                        Task card and the Standalone Task composer
+                        (see their identical pattern). Same select/
+                        handler, only its position changed. */}
+                    <select
+                      value={tk.priority}
+                      disabled={creatingGoal}
+                      onChange={(e) =>
+                        setNewGoalTasks((prev) =>
+                          prev.map((x, j) => (j === i ? { ...x, priority: Number(e.target.value) } : x))
+                        )
+                      }
+                      className="priority-select"
+                      style={{
+                        "--p-bg": getPriorityMeta(tk.priority).bg,
+                        "--p-border": getPriorityMeta(tk.priority).border,
+                        "--p-color": getPriorityMeta(tk.priority).color,
+                        flexShrink: 0,
+                      } as React.CSSProperties}
+                    >
+                      {[1, 2, 3, 4, 5].map((v) => (
+                        <option key={v} value={v}>
+                          P{v}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={tk.title}
+                      disabled={creatingGoal}
+                      onChange={(e) =>
+                        setNewGoalTasks((prev) =>
+                          prev.map((x, j) => (j === i ? { ...x, title: e.target.value } : x))
+                        )
+                      }
+                      placeholder={t("tomorrow.goalTaskPlaceholder", { n: i + 1 })}
+                      className="flex-1 min-w-0 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-white placeholder:text-white/40 outline-none focus:border-white/25 disabled:opacity-50"
+                    />
+                    {newGoalTasks.length > 2 && (
+                      <button
+                        type="button"
+                        disabled={creatingGoal}
+                        onClick={() => setNewGoalTasks((prev) => prev.filter((_, j) => j !== i))}
+                        className="btn flex-shrink-0"
+                        style={{ padding: "0.35rem" }}
+                        title={t("tomorrow.removeGoalTask")}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={creatingGoal}
+                onClick={() => setNewGoalTasks((prev) => [...prev, { title: "", priority: DEFAULT_PRIORITY }])}
+                className="btn standup-metal-btn hover-scale inline-flex items-center gap-1.5"
+                style={{ padding: "0.3rem 0.6rem", fontSize: "0.75rem" }}
+              >
+                {t("tomorrow.addAnotherGoalTask")}
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="btn standup-metal-btn standup-metal-btn--accent hover-scale"
+                  style={{ padding: "0.4rem 0.75rem", fontSize: "0.8rem" }}
+                  disabled={!canCreateMajorGoal}
+                  onClick={handleCreateMajorGoal}
+                  title={
+                    !newGoalTitle.trim()
+                      ? t("tomorrow.goalNeedsTitle")
+                      : validGoalTaskCount < 2
+                      ? t("tomorrow.goalNeedsTwoTasks")
+                      : !recurringSetupValid
+                      ? t("recurringSetup.invalidSetup")
+                      : ""
+                  }
+                >
+                  {creatingGoal ? t("tomorrow.creatingGoal") : t("tomorrow.createGoalButton")}
+                </button>
+                <button
+                  type="button"
+                  className="btn hover-scale"
+                  style={{ padding: "0.4rem 0.55rem" }}
+                  disabled={creatingGoal}
+                  onClick={resetAddFlow}
+                  title={t("tomorrow.neverMind")}
+                  aria-label={t("tomorrow.neverMind")}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+              {goalCreateError && <div className="text-[11px] text-red-400">{goalCreateError}</div>}
+            </div>
+          )}
+        </AddFlowModal>
 
         <ConfirmRemoveModal
           open={!!removeTarget}

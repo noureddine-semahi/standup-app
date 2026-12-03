@@ -13,10 +13,16 @@ const code = sql
   .join("\n");
 
 describe("notes migration", () => {
-  it("exists and sorts after the latest earlier migration", () => {
+  it("exists, applies after the migration it followed, and its version number is unique", () => {
     expect(file).toBeTruthy();
-    const earlier = readdirSync(dir).filter((f) => f !== file && f.endsWith(".sql")).sort();
-    expect(earlier.every((f) => f < file)).toBe(true);
+    const names = readdirSync(dir).filter((f) => f.endsWith(".sql"));
+    // Pinned to its predecessor by name (not "newer than everything"): later migrations are added all the time, so
+    // "sorts after every other file" stopped being true the moment the next one landed.
+    const predecessor = names.find((n) => n.endsWith("_household_shared.sql"));
+    expect(predecessor).toBeTruthy();
+    expect(file > predecessor!).toBe(true);
+    const version = file.split("_")[0];
+    expect(names.filter((n) => n.startsWith(`${version}_`))).toEqual([file]);
   });
 
   it("creates one owner-scoped table with row level security on", () => {

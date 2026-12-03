@@ -16661,8 +16661,9 @@ button.status-chip-trigger[aria-expanded="true"] {
 }
 
 /* Eight destinations: below ~1100px the full labels no longer fit beside each other, so the row uses the same compact
-   icon-only form as phones (active tab shows its label) from 761px up to there. The menu list keeps full labels. */
-@media (min-width: 761px) and (max-width: 1100px) {
+   icon-only form as phones (active tab shows its label) from 661px up to there (the old 661-760px "full labels" band
+   was sized for seven tabs and overflowed by up to ~175px). The menu list keeps full labels. */
+@media (min-width: 661px) and (max-width: 1100px) {
   .app-header .folder-tab-hanging:not(.nav-menu-item) {
     gap: 0;
     padding: 0.45rem 0.6rem;
@@ -17103,5 +17104,13 @@ button.status-chip-trigger[aria-expanded="true"] {
   }
   .goals-view-row .goals-view-short {
     display: inline;
+  }
+}
+
+/* Above the phone range only the FULL label of a long tab is ever shown. The short form (Review / Tomorrow / Insights) is for
+   the icon-only phone row (<= 660px); without this the compact band showed both labels on the active tab. */
+@media (min-width: 661px) {
+  .app-header .folder-tab-hanging:not(.nav-menu-item) .tab-label-short {
+    display: none;
   }
 }

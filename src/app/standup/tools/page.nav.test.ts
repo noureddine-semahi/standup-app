@@ -109,3 +109,13 @@ describe("Goals view switch on narrow phones", () => {
     expect(es["backlog.tabLongTerm"]).toBe("Largo Plazo");
   });
 });
+
+describe("Header tab row between 661px and 1100px", () => {
+  const css = readFileSync(join(__dirname, "..", "..", "globals.css"), "utf8");
+  it("uses the compact icon-only row from 661px (the old full-label band overflowed with eight tabs)", () => {
+    expect(css).toMatch(/@media \(min-width: 661px\) and \(max-width: 1100px\) \{\s*\.app-header \.folder-tab-hanging:not\(\.nav-menu-item\) \{/);
+  });
+  it("shows only the full label above phone width (never full and short together)", () => {
+    expect(css).toMatch(/@media \(min-width: 661px\) \{\s*\.app-header \.folder-tab-hanging:not\(\.nav-menu-item\) \.tab-label-short \{\s*display: none;/);
+  });
+});

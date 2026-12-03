@@ -66,7 +66,7 @@ describe("state machine", () => {
     const a = stepKnockJoke(start.state, "Who's there?", t0 + 1, () => 0.1);
     expect(a).toMatchObject({ kind: "reply", line: "Stan Ding.", state: { stage: "dingWho" } });
     const b = stepKnockJoke((a as Extract<KnockStep, { kind: "reply" }>).state, "Ding who??", t0 + 2, () => 0.1);
-    expect(b).toMatchObject({ kind: "reply", line: "Ding Gemmak!!", state: null, punchline: true });
+    expect(b).toMatchObject({ kind: "reply", line: "Ding Guemmak!!", state: null, punchline: true });
   });
 
   it("does not advance on its own or on the wrong line", () => {
@@ -76,8 +76,8 @@ describe("state machine", () => {
   });
 
   it("both punchlines are reachable, with the exact wording", () => {
-    expect(pickPunchline(() => 0)).toBe("Ding Gemmak!!");
-    expect(pickPunchline(() => 0.49)).toBe("Ding Gemmak!!");
+    expect(pickPunchline(() => 0)).toBe("Ding Guemmak!!");
+    expect(pickPunchline(() => 0.49)).toBe("Ding Guemmak!!");
     expect(pickPunchline(() => 0.5)).toBe("Ding bavak!!");
     expect(pickPunchline(() => 0.99)).toBe("Ding bavak!!");
     const seen = new Set(Array.from({ length: 200 }, () => pickPunchline()));

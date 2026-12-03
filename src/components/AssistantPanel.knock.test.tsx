@@ -76,7 +76,7 @@ async function runJoke(punch: number, lines: [string, string, string] = ["Stan, 
   vi.spyOn(Math, "random").mockReturnValue(punch);
   await open();
   type(lines[0]);
-  await waitFor(() => expect(shown()).toContain("Knock clock!!"));
+  await waitFor(() => expect(shown()).toContain("Knock, knock!!"));
   type(lines[1]);
   await waitFor(() => expect(shown()).toContain("Stan Ding."));
   type(lines[2]);
@@ -102,7 +102,7 @@ describe("Knock clock Easter egg", () => {
   it("speaks each of Stan's lines with the existing voice, and Stan is happy on the punchline", async () => {
     mount();
     await runJoke(0.1);
-    await waitFor(() => expect(spoken.map((u) => u.text.replace(/\s+/g, " ").trim())).toEqual(["Knock clock!!", "Stan Ding.", "Ding emmak!!"].map((s) => expect.stringContaining(s.replace(/!+$/, "")))));
+    await waitFor(() => expect(spoken.map((u) => u.text.replace(/\s+/g, " ").trim())).toEqual(["Knock, knock!!", "Stan Ding.", "Ding emmak!!"].map((s) => expect.stringContaining(s))));
     act(() => spoken[spoken.length - 1].onstart?.());
     act(() => spoken[spoken.length - 1].onend?.());
     await waitFor(() => expect(mascot()).toBe("success"), { timeout: 2500 });
@@ -118,7 +118,7 @@ describe("Knock clock Easter egg", () => {
     mount();
     await open();
     type("tell me your knock clock joke");
-    await waitFor(() => expect(shown()).toContain("Knock clock!!"));
+    await waitFor(() => expect(shown()).toContain("Knock, knock!!"));
     await new Promise((r) => setTimeout(r, 700));
     expect(shown()).not.toContain("Stan Ding.");
     expect(shown()).not.toContain("Ding emmak!!");
@@ -128,7 +128,7 @@ describe("Knock clock Easter egg", () => {
     mount();
     await open();
     type("tell me the knock knock joke");
-    await waitFor(() => expect(shown()).toContain("Knock clock!!"));
+    await waitFor(() => expect(shown()).toContain("Knock, knock!!"));
     type("who's there");
     await waitFor(() => expect(shown()).toContain("Stan Ding."));
     type("cancel");
@@ -142,7 +142,7 @@ describe("Knock clock Easter egg", () => {
     mount();
     await open();
     type("tell me the knock knock joke");
-    await waitFor(() => expect(shown()).toContain("Knock clock!!"));
+    await waitFor(() => expect(shown()).toContain("Knock, knock!!"));
     type("open the financial planner");
     await waitFor(() => expect(push).toHaveBeenCalled());
     type("who's there");
@@ -156,6 +156,73 @@ describe("Knock clock Easter egg", () => {
     type("who's there");
     type("what is the ding of a bell");
     await new Promise((r) => setTimeout(r, 300));
-    expect(shown()).not.toMatch(/Knock clock|Stan Ding\.|Ding (emmak|bavak)/);
+    expect(shown()).not.toMatch(/Knock, knock|Stan Ding\.|Ding (emmak|bavak)/);
+  });
+});
+
+describe("Knock, knock regression (EGG-01B)", () => {
+  it("accepts 'knock knock who' at the first stage and 'king who' at the second", async () => {
+    mount();
+    await runJoke(0.9, ["Stan, tell me the knock-knock joke.", "knock knock who", "King who?"]);
+    await waitFor(() => expect(shown()).toContain("Ding bavak!!"));
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("clarifies an unrecognised reply, keeps the stage, and never calls the AI", async () => {
+    mount();
+    await open();
+    type("tell me the knock knock joke");
+    await waitFor(() => expect(shown()).toContain("Knock, knock!!"));
+    type("banana");
+    await waitFor(() => expect(shown()).toContain("Say \"Who's there?\""));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    type("who's there then");
+    await waitFor(() => expect(shown()).toContain("Stan Ding."));
+    type("hmm");
+    await waitFor(() => expect(shown()).toContain("Say \"Ding who?\""));
+    expect(shown()).not.toMatch(/Ding (emmak|bavak)/);
+    type("ding who is it");
+    await waitFor(() => expect(shown()).toMatch(/Ding (emmak|bavak)!!/));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(getSession).not.toHaveBeenCalled();
+  });
+
+  it("restarts from the top when the joke is requested again mid-joke", async () => {
+    mount();
+    await open();
+    type("tell me the knock knock joke");
+    await waitFor(() => expect(shown()).toContain("Knock, knock!!"));
+    type("who's there");
+    await waitFor(() => expect(shown()).toContain("Stan Ding."));
+    type("Tell me a knock-knock joke");
+    await waitFor(() => expect(shown()).toContain("Knock, knock!!"));
+    type("ding who"); // wrong stage after the restart: clarification, not the punchline
+    await waitFor(() => expect(shown()).toContain("Say \"Who's there?\""));
+    expect(shown()).not.toMatch(/Ding (emmak|bavak)/);
+  });
+
+  it("can be played twice in a row", async () => {
+    mount();
+    vi.spyOn(Math, "random").mockReturnValue(0.1);
+    await open();
+    for (let round = 0; round < 2; round++) {
+      type("tell me your knock clock joke");
+      await waitFor(() => expect(shown()).toContain("Knock, knock!!"));
+      type("who's there");
+      await waitFor(() => expect(shown()).toContain("Stan Ding."));
+      type("ding who");
+      await waitFor(() => expect(shown()).toContain("Ding emmak!!"));
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("a request for something else mid-joke leaves the joke and is handled normally", async () => {
+    mount();
+    await open();
+    type("tell me the knock knock joke");
+    await waitFor(() => expect(shown()).toContain("Knock, knock!!"));
+    type("show me today's tasks");
+    await new Promise((r) => setTimeout(r, 200));
+    expect(shown()).not.toContain("Say \"Who's there?\"");
   });
 });

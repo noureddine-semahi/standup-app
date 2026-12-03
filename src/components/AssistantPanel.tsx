@@ -391,13 +391,21 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     addMsg("user", message);
 
     // The knock-knock Easter egg: only when asked for, and only ever advanced by the user's own replies. No AI request.
-    const joke = stepKnockJoke(jokeRef.current, message, Date.now());
     const sayJoke = (line: string, playful?: boolean) => {
       if (message === input.trim()) setInput("");
       setError(null);
       setPendingQuestion(null);
       setLastResponse({ message: line, ...(playful ? { playful: true } : {}) });
     };
+    // Asking for the joke (again) always starts it from the top, even in the middle of one.
+    if (isKnockJokeRequest(message)) {
+      const start = startKnockJoke(Date.now());
+      jokeRef.current = start.state;
+      sayJoke(start.line);
+      return;
+    }
+    const todayISO = toISODate(new Date());
+    const joke = stepKnockJoke(jokeRef.current, message, Date.now(), Math.random, (m) => resolveNavigation(m, todayISO).kind !== "none" || isTodayTasksRequest(m));
     if (joke.kind === "reply") {
       jokeRef.current = joke.state;
       sayJoke(joke.line, joke.punchline);
@@ -409,13 +417,13 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
       sayJoke(t("assistant.joke.cancelled"));
       return;
     }
-    jokeRef.current = null; // nothing in progress, expired, or the user moved on: handle the message normally
-    if (isKnockJokeRequest(message)) {
-      const start = startKnockJoke(Date.now());
-      jokeRef.current = start.state;
-      sayJoke(start.line);
+    if (joke.kind === "clarify") {
+      // Not a joke reply and not a change of topic: stay on this stage and say what is expected. Local, no AI.
+      jokeRef.current = joke.state;
+      sayJoke(t(joke.stage === "who" ? "assistant.joke.clarifyWho" : "assistant.joke.clarifyDing"));
       return;
     }
+    jokeRef.current = null; // nothing in progress, expired, or the user clearly moved on: handle the message normally
 
     // "Show me today's tasks" is answered from the user's real data, right here: no AI request, no usage credit.
     if (isTodayTasksRequest(message)) {

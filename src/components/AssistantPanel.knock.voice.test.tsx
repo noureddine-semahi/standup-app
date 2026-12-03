@@ -112,7 +112,7 @@ describe("Knock clock by voice", () => {
     await start();
     live().say("Stan, tell me the knock-knock joke");
     await advance(1800);
-    expect(spoken[spoken.length - 1].text).toMatch(/Knock clock/);
+    expect(spoken[spoken.length - 1].text).toMatch(/Knock, knock/);
     await stanFinishes();
     live().say("Who's there?");
     await advance(1800);
@@ -138,5 +138,41 @@ describe("Knock clock by voice", () => {
     live().say("add a goal to call Sam");
     await advance(1800);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Knock, knock by voice (EGG-01B)", () => {
+  it("hears 'knock knock who' and 'king who', and pausing in between does not lose the joke", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.1);
+    await start();
+    live().say("Stan, tell me the knock-knock joke");
+    await advance(1800);
+    expect(spoken[spoken.length - 1].text).toMatch(/Knock, knock/);
+    await stanFinishes();
+    // pause and resume the conversation: the joke waits where it was
+    fireEvent.click(screen.getByTestId("stan-tap"));
+    await advance(300);
+    fireEvent.click(screen.getByTestId("stan-tap"));
+    await advance(1000);
+    live().say("knock knock who");
+    await advance(1800);
+    expect(spoken[spoken.length - 1].text).toMatch(/Stan Ding/);
+    await stanFinishes();
+    live().say("King who");
+    await advance(1800);
+    expect(spoken[spoken.length - 1].text).toMatch(/Ding emmak/);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(getSession).not.toHaveBeenCalled();
+  });
+
+  it("an unclear spoken reply gets a spoken clarification, not an AI answer", async () => {
+    await start();
+    live().say("tell me the knock knock joke");
+    await advance(1800);
+    await stanFinishes();
+    live().say("uh banana");
+    await advance(1800);
+    expect(spoken[spoken.length - 1].text).toMatch(/Who's there/);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

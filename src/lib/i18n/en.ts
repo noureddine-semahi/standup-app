@@ -3056,6 +3056,8 @@ export const en = {
   "assistant.tasks.back": "Back to conversation",
   "assistant.tasks.backShort": "Back",
   "assistant.joke.cancelled": "No problem.",
+  "assistant.joke.clarifyWho": "Knock, knock! Say \"Who's there?\" to play along, or say \"cancel\" to stop.",
+  "assistant.joke.clarifyDing": "Say \"Ding who?\" to hear the punchline, or say \"cancel\" to stop.",
   "assistant.tasks.intro": "You have {count} tasks today.",
   "assistant.tasks.introOne": "You have 1 task today.",
   "assistant.tasks.listLabel": "Today’s tasks list",

@@ -2,7 +2,7 @@
 // Pure functions + a tiny state machine; the Assistant panel only delivers the lines.
 
 export const KNOCK_LINES = {
-  opener: "Knock clock!!",
+  opener: "Knock, knock!!",
   whoThere: "Stan Ding.",
   punchlines: ["Ding emmak!!", "Ding bavak!!"] as const,
 } as const;
@@ -37,16 +37,25 @@ export function isKnockJokeRequest(text: string): boolean {
   return DING.test(n) || (KNOCK.test(n) && JOKE.test(n));
 }
 
-/** "Who's there?" in the ways people (and speech recognition) say or type it. */
+/** "Who's there?" in the ways people (and speech recognition) say or type it. Only consulted at the first stage. */
 export function isWhosThere(text: string): boolean {
   const n = normalize(text).replace(/^(stan|hey stan|ok stan) /, "");
-  return /^(who ?s|who is|whos|who|hoos|hoo s|quien es|quien)( there| dare| ther| aqui)?$/.test(n) && n !== "who";
+  return /^(knock ?knock )?(who ?s there|who is there|who there|whos there|hoos there|hoo s there|who ?s ther|who|quien es|quien)( then| please| now| is it)?$/.test(n);
 }
 
-/** "Ding who?" including common mis-hearings. */
+/** "Ding who?" including common mis-hearings. Only consulted at the second stage, so "king who" is read as "Ding who" only there. */
 export function isDingWho(text: string): boolean {
-  const n = normalize(text).replace(/^(stan|stan ding) /, "");
-  return /^ding ?(who|hoo|hu|whom|hooo|who s there)$/.test(n);
+  const n = normalize(text).replace(/^(stan|stan ding|stan king) /, "");
+  return /^(ding|king) ?(who|hoo|hu|whom|hooo)( is it| is there| then| please| there)?$/.test(n);
+}
+
+const TOPIC_START =
+  /^(add|create|make|delete|remove|open|go|show|read|list|schedule|remind|move|reschedule|rename|mark|complete|finish|set|plan|call|what|whats|when|wheres|hows|where|why|how|which|can you|could you|please|help|navigate|take me|abre|agrega|anade|crea|elimina|borra|muestra|ve a|lee|que|cuando|donde|por que|como|cual)\b/;
+
+/** A message that is clearly about something else: a command, a question, or a long sentence. */
+export function looksLikeTopicChange(text: string): boolean {
+  const n = normalize(text);
+  return TOPIC_START.test(n) || n.split(" ").length >= 7;
 }
 
 export function isCancel(text: string): boolean {
@@ -63,15 +72,24 @@ export type KnockStep =
   | { kind: "none" } // no joke in progress / expired
   | { kind: "reply"; state: KnockState; line: string; punchline?: boolean }
   | { kind: "cancel" }
-  | { kind: "pass" }; // the user said something else: drop the joke and handle the message normally
+  | { kind: "clarify"; stage: KnockStage; state: KnockState } // not a joke reply, not a topic change: stay on this stage and say what is expected
+  | { kind: "pass" }; // the user clearly changed topic: drop the joke and handle the message normally
 
 /** Advances an in-progress joke with the user's message. Never advances on its own. */
-export function stepKnockJoke(state: KnockState, text: string, now: number, random: () => number = Math.random): KnockStep {
+export function stepKnockJoke(
+  state: KnockState,
+  text: string,
+  now: number,
+  random: () => number = Math.random,
+  /** Extra "this is clearly another request" check supplied by the caller (navigation, tasks). */
+  isTopicChange: (text: string) => boolean = () => false
+): KnockStep {
   if (!state || now - state.at > KNOCK_TIMEOUT_MS) return { kind: "none" };
   if (isCancel(text)) return { kind: "cancel" };
   if (state.stage === "who" && isWhosThere(text)) return { kind: "reply", state: { stage: "dingWho", at: now }, line: KNOCK_LINES.whoThere };
   if (state.stage === "dingWho" && isDingWho(text)) return { kind: "reply", state: null, line: pickPunchline(random), punchline: true };
-  return { kind: "pass" };
+  if (isTopicChange(text) || looksLikeTopicChange(text)) return { kind: "pass" };
+  return { kind: "clarify", stage: state.stage, state: { stage: state.stage, at: now } };
 }
 
 export function startKnockJoke(now: number): { state: KnockState; line: string } {

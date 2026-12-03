@@ -63,6 +63,15 @@ export default function SocialPage() {
     const tabParam = searchParams.get("tab");
     return SOCIAL_TAB_VALUES.includes(tabParam as SocialTab) ? (tabParam as SocialTab) : "myFeed";
   });
+  // The Assistant can ask an already-open Community page to switch tab (?tab= is only read on first load).
+  useEffect(() => {
+    function onTab(e: Event) {
+      const d = (e as CustomEvent<{ page?: string; tab?: string }>).detail;
+      if (d?.page === "/standup/social" && SOCIAL_TAB_VALUES.includes(d.tab as SocialTab)) setActiveTab(d.tab as SocialTab);
+    }
+    window.addEventListener("standup:tab", onTab);
+    return () => window.removeEventListener("standup:tab", onTab);
+  }, []);
   // Fixed-on-scroll for the Community sub-tab bar -- active at every
   // viewport width, not just mobile (see useFixedSubNav's own comment).
   // activeTab is passed through so the hook can correct scroll position

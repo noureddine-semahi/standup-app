@@ -12,20 +12,20 @@ import {
   editChecklistAction,
 } from "@/lib/assistant/serverActions";
 
-type GoalContext = { id: string; title: string; status: string; checklist?: { text: string; checked: boolean }[] };
+type GoalContext = { id: string; title: string; status: string; checklist?: { text: string; status: string }[] };
 
 // Attaches each goal's checklist (text + checked) so the model can resolve "check off the milk".
 async function withChecklists(supabase: SupabaseClient, goals: GoalContext[]): Promise<GoalContext[]> {
   if (goals.length === 0) return goals;
   const { data } = await supabase
     .from("goal_checklist_items")
-    .select("goal_id, text, is_checked, position")
+    .select("goal_id, text, is_checked, status, position")
     .in("goal_id", goals.map((g) => g.id))
     .order("position", { ascending: true });
-  const byGoal = new Map<string, { text: string; checked: boolean }[]>();
+  const byGoal = new Map<string, { text: string; status: string }[]>();
   for (const r of (data ?? []) as any[]) {
     const list = byGoal.get(r.goal_id) ?? [];
-    list.push({ text: r.text, checked: !!r.is_checked });
+    list.push({ text: r.text, status: r.status ?? (r.is_checked ? "completed" : "pending") });
     byGoal.set(r.goal_id, list);
   }
   return goals.map((g) => (byGoal.has(g.id) ? { ...g, checklist: byGoal.get(g.id) } : g));
@@ -87,7 +87,7 @@ async function executeAction(supabase: SupabaseClient, userId: string, todayISO:
         ? `I couldn't find ${list(result.unmatched)} on "${result.title}"'s checklist.`
         : `Nothing to change on "${result.title}"'s checklist.`;
     }
-    const verb = { check: "Checked off", uncheck: "Unchecked", remove: "Removed", add: "Added" }[result.action as "check" | "uncheck" | "remove" | "add"];
+    const verb = { check: "Checked off", missing: "Marked missing", uncheck: "Unchecked", remove: "Removed", add: "Added" }[result.action as "check" | "missing" | "uncheck" | "remove" | "add"];
     const prep = result.action === "add" ? "to" : result.action === "remove" ? "from" : "on";
     const miss = result.unmatched.length ? ` Couldn't find ${list(result.unmatched)}.` : "";
     return `${verb} ${list(result.changed)} ${prep} "${result.title}".${miss}`;
@@ -237,7 +237,7 @@ export async function POST(req: NextRequest) {
     `If marking a goal "blocked" and the user hasn't given a reason, ask for one in plain text instead of calling the tool.`,
     `Use remove_goal only when the user explicitly asks to remove/delete/get rid of a goal entirely. Use move_goal_to_backlog when they say they're not sure they'll get to it, want to postpone deciding, or want to unschedule it without deleting it.`,
     `When the request includes a list of things (shopping, packing, steps) alongside a task, keep the goal title short and pass the list as checklist_items — never cram the list into the title. A checklist needs a day, so if none is given use today, not the Backlog.`,
-    `Goals may include a "checklist". To check off, uncheck, remove or add items on an existing goal, call edit_checklist with that goal's id and the item names; to finish the whole goal use update_goal_status instead.`,
+    `Goals may include a "checklist". Each checklist item has a status: pending, completed or missing. To check off, mark missing (couldn't find it / out of stock), uncheck, remove or add items on an existing goal, call edit_checklist with that goal's id and the item names; to finish the whole goal use update_goal_status instead.`,
     `Keep any plain-text reply short — one or two sentences.`,
   ].join("\n");
 

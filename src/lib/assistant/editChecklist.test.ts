@@ -57,6 +57,14 @@ describe("editChecklistAction", () => {
     expect(tables.goal_checklist_items.map((x) => x.is_checked)).toEqual([true, false, true]);
   });
 
+  it("marks items missing (status and flag together), and checking a missing item completes it", async () => {
+    const { client, tables } = createFake();
+    await editChecklistAction(client, "u1", { goalId: "g1", action: "missing", items: ["eggs"] });
+    expect(tables.goal_checklist_items[1]).toMatchObject({ status: "missing", is_checked: false });
+    await editChecklistAction(client, "u1", { goalId: "g1", action: "check", items: ["eggs"] });
+    expect(tables.goal_checklist_items[1]).toMatchObject({ status: "completed", is_checked: true });
+  });
+
   it("unchecks, and reports names it couldn't find without failing", async () => {
     const { client, tables } = createFake();
     tables.goal_checklist_items[1].is_checked = true;
@@ -106,6 +114,6 @@ describe("edit_checklist tool schema", () => {
   it("requires goal_id and action, with the four actions", () => {
     const tool = ASSISTANT_TOOLS.find((t) => t.name === "edit_checklist")!;
     expect(tool.input_schema.required).toEqual(["goal_id", "action"]);
-    expect((tool.input_schema.properties as any).action.enum).toEqual(["check", "uncheck", "remove", "add"]);
+    expect((tool.input_schema.properties as any).action.enum).toEqual(["check", "missing", "uncheck", "remove", "add"]);
   });
 });

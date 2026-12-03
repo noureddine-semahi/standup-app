@@ -421,7 +421,7 @@ export async function removeGoalAction(supabase: SupabaseClient, _userId: string
 }
 
 
-type ChecklistRow = { id: string; text: string; is_checked: boolean };
+type ChecklistRow = { id: string; text: string; is_checked?: boolean; status?: string };
 
 /**
  * Finds which existing checklist rows a spoken item refers to: an exact
@@ -446,7 +446,7 @@ export function matchChecklistItems(rows: ChecklistRow[], wanted: string[]) {
 
 export type EditChecklistParams = {
   goalId: string;
-  action: "check" | "uncheck" | "remove" | "add";
+  action: "check" | "missing" | "uncheck" | "remove" | "add";
   items?: unknown;
   all?: boolean;
 };
@@ -463,7 +463,7 @@ export async function editChecklistAction(supabase: SupabaseClient, userId: stri
 
   const { data: existing, error: listErr } = await supabase
     .from("goal_checklist_items")
-    .select("id, text, is_checked, position")
+    .select("id, text, is_checked, status, position")
     .eq("goal_id", params.goalId)
     .order("position", { ascending: true });
   if (listErr) throw listErr;
@@ -497,9 +497,11 @@ export async function editChecklistAction(supabase: SupabaseClient, userId: stri
     const { error } = await supabase.from("goal_checklist_items").delete().in("id", ids);
     if (error) throw error;
   } else {
+    // Write status and is_checked together (the DB keeps is_checked = status is 'completed').
+    const status = params.action === "check" ? "completed" : params.action === "missing" ? "missing" : "pending";
     const { error } = await supabase
       .from("goal_checklist_items")
-      .update({ is_checked: params.action === "check" })
+      .update({ status, is_checked: status === "completed" })
       .in("id", ids);
     if (error) throw error;
   }

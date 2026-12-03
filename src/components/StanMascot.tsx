@@ -8,14 +8,16 @@
  * Frames available: 0 idle, 2 blink, 3-4 wave, 5-7 smile + thumbs-up.
  * There are NO dedicated listening / thinking / acting / error / mouth frames.
  *
- * `expressive` (the Assistant circle only) draws Stan from a four-layer RIG instead of the flat strip:
- * public/stan/stan-rig.webp = frame 0 of the same sprite, split (no new artwork) into body | left arm | right arm | head,
- * so the head can tilt and nod and the arms can swing independently, each about its own joint. The vector face (eyes,
- * lids, mouth) lives inside the head layer, so it always stays aligned. Limits: each arm is one rigid piece (no elbow or
- * finger articulation), so there is no hand-to-chin, open-palm or other bent-arm gesture. The only bent-arm poses that
- * exist are the original sprite's wave and thumbs-up frames, which are used as they are for greeting and success.
+ * `expressive` (the Assistant circle only) draws Stan from the ARTICULATED rig in public/stan/articulated (STAN-ANIM-07C):
+ * body, head (which carries the vector face, so it always stays aligned) and, per arm, an upper arm, a forearm and a set of
+ * hand poses, all cut from the existing artwork. Each arm is a chain: shoulder > elbow > wrist, so the forearm really bends
+ * at the elbow and the hand really swaps shape. Joint angles come from src/lib/assistant/stanRig.ts and are written
+ * straight to the DOM by a small loop (no React re-renders); reduced motion gets a static pose and no loop.
  * Everything else (header, dashboard) keeps the plain sprite behaviour.
  */
+import { useEffect, useRef } from "react";
+import { HAND_MIN_DWELL, HAND_POSES, RIG_PIVOTS, RIG_SIGN, jointsOf, newMotion, origin, poseAt, staticPose, stepMotion, type Joints, type Motion, type Side } from "@/lib/assistant/stanRig";
+
 export type StanState = "idle" | "greeting" | "listening" | "thinking" | "acting" | "success" | "error" | "speaking" | "paused";
 export type MouthShape = "closed" | "small" | "wide" | "round";
 /** How the mouth is being driven: real word-boundary events from the speech engine, or an identified approximation. */
@@ -34,6 +36,11 @@ function Face({ state, mouth, mouthSource }: { state: StanState; mouth: MouthSha
         {/* Lids: the visor colour closing down from the top of an eye (squint, doubt, a raised-brow look). Never leaves the visor. */}
         <rect className="sf-lid sf-lid-l" x="72" y="74" width="24" height="26" />
         <rect className="sf-lid sf-lid-r" x="124" y="74" width="24" height="26" />
+      </g>
+      {/* Success: happy arched eyes replace the round ones. */}
+      <g className="sf-happy">
+        <path d="M73 91 Q84 74 95 91" />
+        <path d="M125 91 Q136 74 147 91" />
       </g>
       <g className="sf-mouth">
         <path className="sf-m sf-m-small" d="M105 116 Q115 124.5 125 116 Q115 119.5 105 116 Z" />
@@ -58,6 +65,80 @@ function Face({ state, mouth, mouthSource }: { state: StanState; mouth: MouthSha
   );
 }
 
+function Arm({ side }: { side: Side }) {
+  const p = RIG_PIVOTS[side];
+  return (
+    <span className={`sa sa-${side}`} data-j="shoulder" data-side={side} data-hand="relaxed" style={{ transformOrigin: origin(p.shoulder) }}>
+      <span className="sa-j" data-j="elbow" data-side={side} style={{ transformOrigin: origin(p.elbow) }}>
+        <span className={`sx sx-forearm-${side}`} />
+        <span className="sa-j" data-j="wrist" data-side={side} style={{ transformOrigin: origin(p.wrist) }}>
+          {HAND_POSES.map((h) => (
+            <span key={h} className={`sx sx-hand-${h}-${side} sa-hand`} data-pose={h} />
+          ))}
+        </span>
+      </span>
+      <span className={`sx sx-upperarm-${side}`} />
+    </span>
+  );
+}
+
+const prefersReducedMotion = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Drives the arm joints of one expressive Stan. Writes style.rotate directly each frame; nothing re-renders. */
+function useArmRig(rootRef: React.RefObject<HTMLSpanElement | null>, state: StanState, enabled: boolean) {
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const since = useRef(0);
+  const reduced = enabled && prefersReducedMotion();
+  // joint positions AND velocities live here for the whole life of the component, so changing state never resets them
+  const motion = useRef<Motion | null>(null);
+  useEffect(() => {
+    since.current = typeof performance !== "undefined" ? performance.now() / 1000 : 0;
+  }, [state]);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!enabled || !root) return;
+    const el = (side: Side, j: string) => root.querySelector<HTMLElement>(`[data-side="${side}"][data-j="${j}"]`);
+    const parts = (["l", "r"] as Side[]).map((side) => ({ side, sh: el(side, "shoulder"), elbow: el(side, "elbow"), wrist: el(side, "wrist") }));
+    const lastHand: Record<Side, { pose: string; at: number }> = { l: { pose: "", at: -9 }, r: { pose: "", at: -9 } };
+    const write = (j: Joints, hands: Record<Side, string>, now: number, force = false) => {
+      for (const a of parts) {
+        const k = RIG_SIGN[a.side], q = j[a.side];
+        if (a.sh) a.sh.style.rotate = `${(k * q.lift).toFixed(2)}deg`;
+        if (a.elbow) a.elbow.style.rotate = `${(k * q.bend).toFixed(2)}deg`;
+        if (a.wrist) a.wrist.style.rotate = `${(k * q.wrist).toFixed(2)}deg`;
+        const h = lastHand[a.side];
+        // a new hand pose waits out a minimum dwell, so a value hovering at a threshold cannot make the hand flicker
+        if (a.sh && h.pose !== hands[a.side] && (force || now - h.at >= HAND_MIN_DWELL)) { a.sh.dataset.hand = hands[a.side]; h.pose = hands[a.side]; h.at = now; }
+      }
+    };
+    const hasRaf = typeof requestAnimationFrame === "function";
+    if (reduced || !hasRaf) {
+      const p = staticPose(stateRef.current);
+      motion.current = newMotion(jointsOf(p));
+      write(motion.current.x, { l: p.l.hand, r: p.r.hand }, 0, true);
+      // a change of state while motion is reduced just moves to the next static pose
+      return;
+    }
+    let raf = 0;
+    let last = performance.now() / 1000;
+    const origin0 = last;
+    const frame = () => {
+      const now = performance.now() / 1000;
+      const dt = now - last;
+      last = now;
+      const target = poseAt(stateRef.current, now - origin0, now - since.current);
+      const tj = jointsOf(target);
+      motion.current = motion.current ? stepMotion(motion.current, tj, dt) : newMotion(tj);
+      write(motion.current.x, { l: target.l.hand, r: target.r.hand }, now);
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, rootRef, reduced, reduced ? state : null]); // with motion the loop reads the latest state itself; reduced motion re-poses on a state change
+}
+
 export default function StanMascot({
   state = "idle",
   height = 72,
@@ -76,6 +157,8 @@ export default function StanMascot({
   mouthSource?: MouthSource;
 }) {
   const width = Math.round((height * STAN_SPRITE.cellW) / STAN_SPRITE.cellH);
+  const rigRef = useRef<HTMLSpanElement>(null);
+  useArmRig(rigRef, state, expressive);
   return (
     <span
       className={`stan-mascot ${className}`}
@@ -87,14 +170,14 @@ export default function StanMascot({
       <span className="stan-mascot-body">
         <span className="stan-mascot-sprite" />
         {expressive && (
-          <span className="sr">
+          <span className="sr" ref={rigRef}>
             <span className="sr-all">
-              <span className="sr-l sr-body" />
-              <span className="sr-l sr-arm sr-arm-l" />
-              <span className="sr-l sr-arm sr-arm-r" />
-              <span className="sr-l sr-head">
+              <span className="sx sx-body" />
+              <span className="sx sx-head sr-head">
                 <Face state={state} mouth={mouth} mouthSource={mouthSource} />
               </span>
+              <Arm side="l" />
+              <Arm side="r" />
             </span>
           </span>
         )}

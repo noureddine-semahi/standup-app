@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stan articulated rig: preview (STAN-ANIM-07C, not used by the app)</title>
+<style>
+  :root { --z: 2.6; color-scheme: dark; }
+  body { margin: 0; background: #14141f; color: #eee; font: 14px system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 14px; }
+  h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  p.note { margin: 0; max-width: 760px; color: #aab; font-size: 12px; text-align: center; }
+  .row { display: flex; gap: 22px; align-items: flex-end; flex-wrap: wrap; justify-content: center; }
+  .cell { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: #aab; }
+  .stage { position: relative; width: calc(368px * var(--z)); height: calc(288px * var(--z)); background: radial-gradient(circle at 50% 35%, #26264a, #101018 70%); border-radius: 14px; overflow: hidden; }
+  .scaler { position: absolute; left: 0; top: 0; width: 368px; height: 288px; transform: scale(var(--z)); transform-origin: 0 0; }
+  .scaler > div, .scaler > div > div, .scaler div div div { position: absolute; left: 0; top: 0; width: 228px; height: 288px; }
+  .scaler > div { left: 70px; }
+  .scaler img { position: absolute; left: 0; top: 0; width: 228px; height: 288px; display: block; image-rendering: auto; }
+  .orig { background: url("../stan-sprite.webp") 0 0 / 800% 100% no-repeat; position: absolute; left: calc(70px * var(--z)); top: 0; width: calc(228px * var(--z)); height: calc(288px * var(--z)); }
+  .hand { transition: opacity 0.14s linear; opacity: 0; }
+  .hand.on { opacity: 1; }
+  .dot { position: absolute; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: #ff3b6b; display: none; }
+  .show-joints .dot { display: block; }
+  .bar { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+  button { background: #2a2a44; color: #fff; border: 1px solid #4a4a77; border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 13px; }
+  button[aria-pressed="true"] { background: #5a4bd0; border-color: #8f84ff; }
+  label { font-size: 12px; color: #aab; display: inline-flex; gap: 5px; align-items: center; }
+  @media (prefers-reduced-motion: reduce) { .hand { transition: none; } }
+</style>
+</head>
+<body>
+<h1>Stan articulated rig: preview</h1>
+<p class="note">Standalone prototype. Every layer is cut from the existing production artwork (no new painting). The upper arm, forearm and hand are separate layers joined at the elbow and wrist, and each pose below is assembled from joint angles, not from a rotated whole arm. Tick "show joints" to see the pivots.</p>
+<div class="bar" id="poses"></div>
+<div class="bar"><button id="play">Play demo</button><label><input type="checkbox" id="joints"> show joints</label><label><input type="checkbox" id="cmp" checked> compare with production</label></div>
+<div class="row">
+  <div class="cell" id="origCell"><div class="stage"><div class="orig"></div></div>production Stan (frame 0)</div>
+  <div class="cell"><div class="stage" id="stageEl"><div class="scaler" id="scaler"></div></div><span id="label">neutral</span></div>
+</div>
+<script>
+const W = 228, H = 288;
+let M = null;
+// Pose table. Angles are degrees. "bend" raises the forearm about the elbow, "lift" raises the upper arm out from the body,
+// "wr" tilts the hand at the wrist; the sign is mirrored per side so the same number means the same thing on both arms.
+const rest = { lean: 0, head: 0, lift: 0, bend: 0, wr: 0, hand: "relaxed" };
+const side = (o) => ({ ...rest, ...o });
+const POSES = {
+  neutral:   { lean: 0, head: 0, r: side({}), l: side({}) },
+  listening: { lean: 3, head: 5, r: side({ lift: 4, bend: 28 }), l: side({ lift: 4, bend: 24 }) },
+  thinking:  { lean: -1, head: -6, r: side({ lift: 2, bend: 38 }), l: side({ lift: -40, bend: -170, hand: "curled", wr: 0 }) },
+  speaking:  { lean: 1, head: 3, r: side({ lift: 14, bend: 88, hand: "open", wr: 10 }), l: side({ lift: -12, bend: -92, hand: "open", wr: -4 }) },
+  confused:  { lean: 0, head: 8, r: side({ lift: 24, bend: 62, hand: "open", wr: 20 }), l: side({ lift: 24, bend: 62, hand: "open", wr: 20 }) },
+  greeting:  { lean: 1, head: 3, r: side({ lift: 26, bend: 118, hand: "open", wr: 0 }), l: side({ lift: 2, bend: 10 }) },
+  success:   { lean: 1, head: 2, r: side({ lift: 10, bend: 138, hand: "thumbs", wr: 0 }), l: side({ lift: 3, bend: 20 }) },
+};
+const SIGN = { r: -1, l: 1 }; // clockwise is positive on screen; the right-hand arm raises counter-clockwise
+
+const img = (n) => Object.assign(new Image(), { src: n + ".png", draggable: false });
+const el = (cls, parent) => { const d = document.createElement("div"); if (cls) d.className = cls; parent.appendChild(d); return d; };
+const setOrigin = (d, p) => { d.style.transformOrigin = p[0] + "px " + p[1] + "px"; };
+const parts = {};
+const scaler = document.getElementById("scaler");
+
+async function build() {
+  M = await (await fetch("manifest.json")).json();
+  parts.torso = el("", scaler); setOrigin(parts.torso, [114, 283]);
+  parts.torso.appendChild(img("body"));
+  parts.head = el("", parts.torso); setOrigin(parts.head, [112, 134]); parts.head.appendChild(img("head"));
+  for (const s of ["l", "r"]) {
+    const a = M.arms[s];
+    const sh = el("", parts.torso); setOrigin(sh, a.shoulder);
+    const fore = el("", sh); setOrigin(fore, a.elbow);
+    fore.appendChild(img("forearm-" + s));
+    const wrist = el("", fore); setOrigin(wrist, a.wrist);
+    const hands = {};
+    for (const v of ["relaxed", "curled", "open", "thumbs"]) { const i = img("hand-" + v + "-" + s); i.className = "hand"; wrist.appendChild(i); hands[v] = i; }
+    sh.appendChild(img("upperarm-" + s)); // on top: its round cap hides the elbow joint
+    parts[s] = { sh, fore, wrist, hands };
+    const dot = (parent, p) => { const d = document.createElement("span"); d.className = "dot"; d.style.left = p[0] + "px"; d.style.top = p[1] + "px"; parent.appendChild(d); };
+    dot(sh, a.shoulder); dot(fore, a.elbow); dot(wrist, a.wrist);
+  }
+}
+
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+function mix(a, b, t) {
+  const o = { lean: lerp(a.lean, b.lean, t), head: lerp(a.head, b.head, t) };
+  for (const s of ["r", "l"]) { o[s] = {}; for (const k of ["lift", "bend", "wr"]) o[s][k] = lerp(a[s][k], b[s][k], t); o[s].hand = t < 0.5 ? a[s].hand : b[s].hand; }
+  return o;
+}
+let wave = 0;
+function apply(p) {
+  parts.torso.style.transform = "rotate(" + p.lean + "deg)";
+  parts.head.style.transform = "rotate(" + p.head + "deg)";
+  for (const s of ["r", "l"]) {
+    const k = SIGN[s], q = p[s], P = parts[s];
+    P.sh.style.transform = "rotate(" + k * q.lift + "deg)";
+    P.fore.style.transform = "rotate(" + k * q.bend + "deg)";
+    P.wrist.style.transform = "rotate(" + k * (q.wr + (s === "r" && cur === "greeting" ? wave : 0)) + "deg)";
+    for (const [v, im] of Object.entries(P.hands)) im.classList.toggle("on", v === q.hand);
+  }
+}
+let cur = "neutral", state = POSES.neutral, raf = 0, playing = false;
+function go(name, ms = 650) {
+  cancelAnimationFrame(raf); const from = JSON.parse(JSON.stringify(state)); const to = POSES[name]; cur = name; document.getElementById("label").textContent = name;
+  document.querySelectorAll("#poses button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.p === name)));
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches; const t0 = performance.now();
+  const step = (now) => {
+    const t = reduce ? 1 : Math.min(1, (now - t0) / ms); state = mix(from, to, ease(t));
+    wave = name === "greeting" && !reduce ? Math.sin(now / 130) * 16 : 0;
+    apply(state);
+    if (t < 1 || (name === "greeting" && !reduce)) raf = requestAnimationFrame(step);
+  };
+  raf = requestAnimationFrame(step);
+}
+const bar = document.getElementById("poses");
+for (const n of Object.keys(POSES)) { const b = document.createElement("button"); b.textContent = n; b.dataset.p = n; b.onclick = () => { playing = false; go(n); }; bar.appendChild(b); }
+document.getElementById("joints").onchange = (e) => document.getElementById("stageEl").classList.toggle("show-joints", e.target.checked);
+document.getElementById("cmp").onchange = (e) => (document.getElementById("origCell").style.display = e.target.checked ? "" : "none");
+document.getElementById("play").onclick = async () => {
+  playing = !playing; document.getElementById("play").textContent = playing ? "Stop demo" : "Play demo";
+  const seq = ["neutral", "listening", "thinking", "speaking", "confused", "greeting", "success", "neutral"];
+  while (playing) for (const n of seq) { if (!playing) break; go(n, 800); await new Promise((r) => setTimeout(r, n === "greeting" ? 2600 : 1700)); }
+};
+build().then(() => { apply(POSES.neutral); go("neutral", 1); const q = new URLSearchParams(location.search); if (q.get("pose")) go(q.get("pose"), 1); if (q.get("joints")) { document.getElementById("joints").checked = true; document.getElementById("stageEl").classList.add("show-joints"); } });
+</script>
+</body>
+</html>

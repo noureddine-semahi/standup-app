@@ -1,9 +1,12 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { X, Check, Pencil, Trash2, ChevronDown, ChevronRight, ListPlus, ListChecks } from "lucide-react";
+import { X, Check, Pencil, Trash2, ChevronDown, ChevronRight, ListPlus, ListChecks, Camera } from "lucide-react";
+import { supabase } from "@/lib/supabase/client";
+import { resizeImageForScan } from "@/lib/imageResize";
 import {
   addChecklistItem,
+  addChecklistItems,
   deleteChecklistItem,
   setChecklistItemStatus,
   updateChecklistItemText,
@@ -83,6 +86,12 @@ export default function GoalChecklist({
   const [pickerItemsByListId, setPickerItemsByListId] = useState<Record<string, ShoppingListItem[]>>({});
   const [attachingListId, setAttachingListId] = useState<string | null>(null);
 
+  const [scanBusy, setScanBusy] = useState(false);
+  const [scanSaving, setScanSaving] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [scanLines, setScanLines] = useState<{ key: number; text: string; keep: boolean }[] | null>(null);
+  const scanInputRef = useRef<HTMLInputElement | null>(null);
+
   const sorted = [...items].sort((a, b) => a.position - b.position);
   // Missing is NOT completed: only completed items count toward the progress.
   const checkedCount = items.filter((i) => statusOf(i) === "completed").length;
@@ -157,6 +166,61 @@ export default function GoalChecklist({
       // Non-fatal — the picker just stays open so the user can retry.
     } finally {
       setAttachingListId(null);
+    }
+  }
+
+  // "Scan a list": photo / screenshot -> model reads it -> user reviews and
+  // trims the lines -> only then are they added. Nothing is saved until the
+  // user confirms, since reading handwriting/screenshots is never perfect.
+  async function handleScanFile(file: File | undefined) {
+    if (!file || scanBusy) return;
+    setScanBusy(true);
+    setScanError(null);
+    setScanLines(null);
+    try {
+      // Never spin forever: each slow step (auth lock, resize, model call) gets a deadline.
+      const withDeadline = <T,>(p: Promise<T>, ms: number): Promise<T> =>
+        Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error(t("checklist.scanTimeout"))), ms))]);
+      const {
+        data: { session },
+      } = await withDeadline(supabase.auth.getSession(), 8000);
+      if (!session?.access_token) throw new Error(t("checklist.scanFailed"));
+      const { base64, mimeType } = await withDeadline(resizeImageForScan(file), 15000);
+      const res = await withDeadline(
+        fetch("/api/checklist-scan", {
+          method: "POST",
+          headers: { "content-type": "application/json", Authorization: `Bearer ${session.access_token}` },
+          body: JSON.stringify({ imageBase64: base64, mimeType }),
+        }),
+        60000
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message ?? t("checklist.scanFailed"));
+      const found: string[] = Array.isArray(data.items) ? data.items : [];
+      if (found.length === 0) setScanError(t("checklist.scanNothingFound"));
+      else setScanLines(found.map((text, idx) => ({ key: idx, text, keep: true })));
+    } catch (e) {
+      setScanError(e instanceof Error && e.message ? e.message : t("checklist.scanFailed"));
+    } finally {
+      setScanBusy(false);
+      if (scanInputRef.current) scanInputRef.current.value = "";
+    }
+  }
+
+  async function handleScanConfirm() {
+    if (!scanLines || scanSaving) return;
+    const texts = scanLines.filter((l) => l.keep && l.text.trim()).map((l) => l.text.trim());
+    if (texts.length === 0) return;
+    setScanSaving(true);
+    setScanError(null);
+    try {
+      const created = await addChecklistItems(goalId, texts);
+      if (created.length > 0) onItemsChange([...items, ...created]);
+      setScanLines(null);
+    } catch {
+      setScanError(t("checklist.scanSaveFailed"));
+    } finally {
+      setScanSaving(false);
     }
   }
 
@@ -388,7 +452,7 @@ export default function GoalChecklist({
           )}
 
           {!readOnly && (
-            <div className="relative mt-1.5">
+            <div className="relative mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1">
               <button
                 type="button"
                 onClick={toggleListPicker}
@@ -396,6 +460,78 @@ export default function GoalChecklist({
               >
                 <ListPlus size={12} /> {t("checklist.loadFromList")}
               </button>
+
+              {/* No `capture` attribute on purpose: phones offer camera OR photo library / screenshots, desktops open a file picker. */}
+              <input
+                ref={scanInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                data-testid="checklist-scan-input"
+                onChange={(e) => void handleScanFile(e.target.files?.[0])}
+              />
+              <button
+                type="button"
+                onClick={() => scanInputRef.current?.click()}
+                disabled={scanBusy || scanSaving}
+                className="inline-flex items-center gap-1 text-xs text-white/50 hover:text-white/80 transition disabled:opacity-50"
+              >
+                <Camera size={12} /> {scanBusy ? t("checklist.scanReading") : t("checklist.scanList")}
+              </button>
+
+              {scanError && (
+                <span role="alert" className="w-full text-xs text-red-300">
+                  {scanError}
+                </span>
+              )}
+
+              {scanLines && (
+                <div className="card w-full" style={{ padding: "0.5rem", boxSizing: "border-box" }} data-testid="checklist-scan-review">
+                  <div className="text-xs text-white/60 mb-1.5">{t("checklist.scanReviewHint")}</div>
+                  <div className="space-y-1">
+                    {scanLines.map((line) => (
+                      <div key={line.key} className="flex items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={line.keep}
+                          disabled={scanSaving}
+                          aria-label={t("checklist.scanKeepAria", { text: line.text })}
+                          onChange={(e) => setScanLines((prev) => prev && prev.map((l) => (l.key === line.key ? { ...l, keep: e.target.checked } : l)))}
+                        />
+                        <input
+                          type="text"
+                          value={line.text}
+                          disabled={scanSaving}
+                          aria-label={t("checklist.editLabel")}
+                          onChange={(e) => setScanLines((prev) => prev && prev.map((l) => (l.key === line.key ? { ...l, text: e.target.value } : l)))}
+                          className="flex-1 min-w-0 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-sm text-white outline-none focus:border-white/25 disabled:opacity-50"
+                          style={line.keep ? undefined : { opacity: 0.4, textDecoration: "line-through" }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex gap-2 mt-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleScanConfirm()}
+                      disabled={scanSaving || !scanLines.some((l) => l.keep && l.text.trim())}
+                      className="btn standup-metal-btn standup-metal-btn--accent"
+                      style={{ padding: "0.3rem 0.7rem", fontSize: "0.75rem", minHeight: 32 }}
+                    >
+                      {scanSaving ? t("checklist.adding") : t("checklist.scanAddItems", { count: String(scanLines.filter((l) => l.keep && l.text.trim()).length) })}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setScanLines(null)}
+                      disabled={scanSaving}
+                      className="btn standup-metal-btn"
+                      style={{ padding: "0.3rem 0.7rem", fontSize: "0.75rem", minHeight: 32 }}
+                    >
+                      {t("checklist.cancel")}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {showListPicker && (
                 <div

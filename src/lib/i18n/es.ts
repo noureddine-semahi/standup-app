@@ -2881,6 +2881,15 @@ export const es: Record<keyof typeof en, string> = {
   "checklist.loadFromList": "Cargar desde una lista",
   "checklist.loadingLists": "Cargando…",
   "checklist.noListsToLoad": "Aún no hay listas — agrega una en Backlog.",
+  "checklist.scanList": "Escanear una lista",
+  "checklist.scanReading": "Leyendo…",
+  "checklist.scanReviewHint": "Revisa lo que se encontró — desmarca o edita lo que esté mal y luego agrega.",
+  "checklist.scanKeepAria": "Incluir: {text}",
+  "checklist.scanAddItems": "Agregar {count} elementos",
+  "checklist.scanNothingFound": "No se encontró una lista en esa imagen. Prueba con una foto más clara o cercana.",
+  "checklist.scanFailed": "No se pudo leer esa imagen. Inténtalo de nuevo.",
+  "checklist.scanTimeout": "Está tardando demasiado. Cierra otras pestañas de StandUp, actualiza e inténtalo de nuevo.",
+  "checklist.scanSaveFailed": "No se pudieron agregar los elementos. Inténtalo de nuevo.",
 
   // GoalAttachments (shared component)
   "attachments.toggleCompact": "Archivos",

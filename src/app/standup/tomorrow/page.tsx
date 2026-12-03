@@ -90,7 +90,7 @@ import GlassSlider, { type SliderTone } from "@/components/GlassSlider";
 import GoalCardControls, { closeGoalCardPills } from "@/components/GoalCardControls";
 import ConfirmRemoveModal from "@/components/ConfirmRemoveModal";
 import AddFlowModal from "@/components/AddFlowModal";
-import AssistantPanel from "@/components/AssistantPanel";
+import { useAssistant, useOnAssistantAction } from "@/components/AssistantProvider";
 import { loadCardPresentation, saveCardPresentation } from "@/lib/cardPresentationStorage";
 import { buildGoalTimeline } from "@/lib/goalTimeline";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
@@ -185,7 +185,10 @@ export default function TomorrowGoalsPage() {
   // since localStorage doesn't exist during SSR.
   const [barExpanded, setBarExpanded] = useState(true);
   // The Assistant pop-up, opened from the pill on the bottom bar.
-  const [showAssistant, setShowAssistant] = useState(false);
+  const { openAssistant } = useAssistant();
+  useOnAssistantAction(() => {
+    refresh({ silent: true });
+  });
   useEffect(() => {
     try {
       const stored = window.localStorage.getItem("standup-tomorrow-bar-expanded");
@@ -3001,12 +3004,12 @@ export default function TomorrowGoalsPage() {
               <div ref={barRef} className="fixed-action-bar tomorrow-fixed-bar" data-expanded={barExpanded}>
                 <button
                   type="button"
-                  onClick={() => setShowAssistant(true)}
+                  onClick={openAssistant}
                   className="bar-assistant-btn"
                   data-testid="bar-assistant-btn"
                 >
                   <Sparkles size={14} />
-                  <span>{t("dashboard.assistant")}</span>
+                  <span>{t("assistant.barLabel")}</span>
                 </button>
                 <button
                   type="button"
@@ -3047,10 +3050,6 @@ export default function TomorrowGoalsPage() {
             fixed bar, whose contents unmount when the bar is collapsed) and stays open after a
             Task is created so several can be added in a row; it only closes on an explicit
             dismissal (X / Done / Esc / backdrop). */}
-        {showAssistant && (
-        <AssistantPanel onClose={() => setShowAssistant(false)} onActionTaken={() => refresh({ silent: true })} />
-      )}
-
       <AddFlowModal
           open={addFlowStep !== "closed" && !locked}
           onClose={resetAddFlow}

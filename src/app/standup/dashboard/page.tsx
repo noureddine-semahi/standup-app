@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
+import StanMascot from "@/components/StanMascot";
 import Link from "next/link";
 import { getTaskExecutionDestination } from "@/lib/taskNavigation";
 import { getTargetProgress, formatTargetProgress, getRecurringCurrentCycleView } from "@/lib/goalProgress";
@@ -56,14 +57,14 @@ import { getPriorityMeta } from "@/lib/priorityStyles";
 import { statusLabel, statusChipColors } from "@/lib/goalStatus";
 import StatusIcon from "@/components/StatusIcon";
 import {
-  Hourglass, Bot, Hand, PartyPopper, TriangleAlert, AlarmClock, Sparkles, Flame,
+  Hourglass, Hand, PartyPopper, TriangleAlert, AlarmClock, Sparkles, Flame,
   MessageCircle, Zap, CheckCircle2, Target, ClipboardList, FileEdit, Ticket, Lock, Unlock,
-  Sunrise, ChevronRight, ChevronDown, ChevronUp, Wallet,
+  ChevronRight, ChevronDown, ChevronUp, Wallet,
 } from "lucide-react";
 import { onPointsUpdated } from "@/lib/pointsBus";
 import AnimatedNumber from "@/components/AnimatedNumber";
 import ProgressCircle from "@/components/ProgressCircle";
-import AssistantPanel from "@/components/AssistantPanel";
+import { useAssistant, useOnAssistantAction } from "@/components/AssistantProvider";
 import AchievementUnlockedModal from "@/components/AchievementUnlockedModal";
 import { getLevelInfo } from "@/lib/levels";
 import { ACHIEVEMENTS, type AchievementDef, type AchievementStats } from "@/lib/achievements";
@@ -208,7 +209,8 @@ export default function DashboardPage() {
   const [retrying, setRetrying] = useState(false);
   const [user, setUser] = useState<any>(null);
   const [pendingAchievements, setPendingAchievements] = useState<AchievementDef[]>([]);
-  const [showAssistant, setShowAssistant] = useState(false);
+  const { openAssistant } = useAssistant();
+  useOnAssistantAction(() => setRefreshKey((k) => k + 1));
   // Bumped by the assistant after it actually takes an action, so the main
   // data-loading effect below re-runs and picks up whatever it just
   // changed — the assistant's own API route has no way to update this
@@ -1087,17 +1089,15 @@ export default function DashboardPage() {
                 natural DOM order (Review Today, Plan Tomorrow,
                 Assistant) replaces the old breakpoint-conditional
                 reordering. */}
-            <div className="dashboard-quick-actions">
-              <Link href="/standup/today" className="btn standup-metal-btn dashboard-quick-actions-btn whitespace-nowrap inline-flex items-center gap-1.5">
-                <CheckCircle2 size={13} /> {t("nav.reviewToday")}
-              </Link>
-              <Link href="/standup/tomorrow" className="btn standup-metal-btn standup-metal-btn--accent dashboard-quick-actions-btn whitespace-nowrap inline-flex items-center gap-1.5">
-                <Sunrise size={13} /> {t("nav.planTomorrow")}
-              </Link>
-              <button type="button" onClick={() => setShowAssistant(true)} className="btn standup-metal-btn dashboard-quick-actions-btn whitespace-nowrap inline-flex items-center gap-1.5">
-                <Bot size={13} /> {t("dashboard.assistant")}
+            <button type="button" onClick={openAssistant} className="stan-hero" aria-label={t("assistant.title")}>
+                <StanMascot state="idle" height={200} className="stan-hero-mascot" />
+                <span className="stan-hero-text">
+                  <span className="stan-hero-name">
+                    {t("assistant.title").split(" ")[0]} <em>{t("assistant.title").split(" ").slice(1).join(" ")}</em>
+                  </span>
+                  <span className="stan-hero-sub">{t("dashboard.aiAssistant")}</span>
+                </span>
               </button>
-            </div>
           </div>
 
           {/* One-time welcome banner for brand-new accounts — see
@@ -2085,13 +2085,6 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
-
-        {showAssistant && (
-          <AssistantPanel
-            onClose={() => setShowAssistant(false)}
-            onActionTaken={() => setRefreshKey((k) => k + 1)}
-          />
-        )}
 
         {pendingAchievements[0] && (
           <AchievementUnlockedModal

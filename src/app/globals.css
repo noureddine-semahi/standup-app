@@ -16461,17 +16461,17 @@ button.status-chip-trigger[aria-expanded="true"] {
 
 /* -- the clock on the center line (desktop/tablet only) ----------------- */
 @media (min-width: 641px) {
-  .app-header-inner:has(> .standup-header-datetime) {
+  .app-header-inner:has(> .header-center-capsule) {
     display: grid;
     grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
   }
-  .app-header-inner:has(> .standup-header-datetime) > .brand {
+  .app-header-inner:has(> .header-center-capsule) > .brand {
     justify-self: start;
   }
-  .app-header-inner:has(> .standup-header-datetime) > .standup-header-datetime {
+  .app-header-inner:has(> .header-center-capsule) > .header-center-capsule {
     justify-self: center;
   }
-  .app-header-inner:has(> .standup-header-datetime) > .nav-end-cluster {
+  .app-header-inner:has(> .header-center-capsule) > .nav-end-cluster {
     justify-self: end;
   }
 }
@@ -16587,7 +16587,7 @@ button.status-chip-trigger[aria-expanded="true"] {
   .app-header .standup-header-datetime-date-full {
     font-size: 12px;
   }
-  .app-header-inner:has(> .standup-header-datetime)::before {
+  .app-header-inner:has(> .header-center-capsule)::before {
     content: "";
     position: absolute;
     left: 50%;
@@ -17384,4 +17384,662 @@ button.status-chip-trigger[aria-expanded="true"] {
   color: #2a1260;
   background-image: linear-gradient(#f6eeff, #e8f1ff), linear-gradient(90deg, #a03de0, #2f86e8);
   box-shadow: 0 0 9px 1px rgba(168, 85, 247, 0.4), 0 0 14px 2px rgba(59, 130, 246, 0.25);
+}
+
+
+/* ── Assistant: circular pop-up with a travelling colour ring ──
+   Only .assistant-orb-ring and .assistant-orb-glow rotate (a conic gradient spun with transform:
+   rotate, which is clockwise for positive angles); the face and all its content stay still.
+   The ring is driven by the real request state (data-state), never by timers. */
+.assistant-orb-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.75rem;
+  background: rgba(0, 0, 0, 0.85);
+  backdrop-filter: blur(8px);
+}
+.assistant-orb {
+  --orb-size: min(94vw, 90dvh, 540px);
+  --orb-ring: 7px;
+  --orb-spin: 1.8s;
+  position: relative;
+  width: var(--orb-size);
+  height: var(--orb-size);
+  flex-shrink: 0;
+}
+.assistant-orb-ring,
+.assistant-orb-glow {
+  position: absolute;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, #ff2d2d, #ff8a1f, #ffc61a, #2ee86a, #19e0e8, #2f7bff, #9a4dff, #ff3fd0, #ff2d2d);
+  will-change: transform;
+}
+.assistant-orb-ring {
+  inset: 0;
+}
+.assistant-orb-glow {
+  inset: -4px;
+  filter: blur(16px);
+  opacity: 0;
+}
+.assistant-orb-face {
+  position: absolute;
+  inset: var(--orb-ring);
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 18%, #1d1733 0%, #0d0f1c 60%, #080a14 100%);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* Content sits inside the circle's inscribed rectangle so nothing is clipped by the curve. */
+  padding: 12% 13% 14%;
+  gap: 0.45rem;
+  overflow: hidden;
+  text-align: center;
+}
+
+/* Idle: quiet, stationary ring. */
+.assistant-orb[data-state="idle"] .assistant-orb-ring {
+  background: linear-gradient(145deg, #5b5b6a, #34343f);
+}
+/* Error: stationary, faint red. */
+.assistant-orb[data-state="error"] .assistant-orb-ring {
+  background: linear-gradient(145deg, #c0392b, #5b1d1d);
+}
+/* Thinking / taking action: the colours travel clockwise round the edge. */
+.assistant-orb[data-state="thinking"] .assistant-orb-ring,
+.assistant-orb[data-state="thinking"] .assistant-orb-glow,
+.assistant-orb[data-state="acting"] .assistant-orb-ring,
+.assistant-orb[data-state="acting"] .assistant-orb-glow {
+  animation: assistant-orb-spin var(--orb-spin) linear infinite;
+}
+.assistant-orb[data-state="acting"] {
+  --orb-spin: 1.2s;
+}
+.assistant-orb[data-state="thinking"] .assistant-orb-glow,
+.assistant-orb[data-state="acting"] .assistant-orb-glow {
+  opacity: 0.8;
+}
+/* A bright arc of light that travels round the ring while a request is running -- this is what
+   makes the motion obvious (a full-spectrum ring on its own changes very little as it turns). */
+.assistant-orb-sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  display: none;
+  background: conic-gradient(from 0deg, rgba(255, 255, 255, 0) 0deg, rgba(255, 255, 255, 0) 240deg, rgba(255, 255, 255, 0.35) 300deg, rgba(255, 255, 255, 1) 355deg, rgba(255, 255, 255, 0) 360deg);
+  will-change: transform;
+}
+.assistant-orb-sweep::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background: inherit;
+  filter: blur(9px);
+  opacity: 0.9;
+}
+.assistant-orb[data-state="thinking"] .assistant-orb-sweep,
+.assistant-orb[data-state="acting"] .assistant-orb-sweep {
+  display: block;
+  animation: assistant-orb-spin var(--orb-spin) linear infinite;
+}
+/* Finished: the light settles, but the colours keep a slow, gentle drift and a soft glow stays. */
+.assistant-orb[data-state="finished"] .assistant-orb-ring,
+.assistant-orb[data-state="finished"] .assistant-orb-glow {
+  animation: assistant-orb-spin 9s linear infinite;
+}
+.assistant-orb[data-state="finished"] .assistant-orb-glow {
+  opacity: 0.4;
+}
+@keyframes assistant-orb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* Reduced motion: the ring still turns while a request is running -- it is the only sign that
+   work is in progress, so it counts as essential feedback -- but the decorative slow drift after a
+   reply is switched off. */
+@media (prefers-reduced-motion: reduce) {
+  .assistant-orb[data-state="finished"] .assistant-orb-ring,
+  .assistant-orb[data-state="finished"] .assistant-orb-glow {
+    animation: none;
+  }
+}
+
+.assistant-orb-close {
+  position: absolute;
+  top: 13%;
+  right: 21%;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.1);
+}
+.assistant-orb-close:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+.assistant-orb-close:disabled {
+  opacity: 0.4;
+}
+.assistant-orb-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  flex-shrink: 0;
+}
+.assistant-orb-icon {
+  color: #c9a8f5;
+}
+.assistant-orb-title {
+  font-size: clamp(1.1rem, 4.6vw, 1.6rem);
+  font-weight: 600;
+  line-height: 1.15;
+}
+.assistant-orb-status {
+  font-size: 0.78rem;
+  color: rgba(200, 210, 255, 0.8);
+}
+.assistant-orb-input {
+  position: relative;
+  width: 100%;
+  flex-shrink: 0;
+}
+.assistant-orb-input textarea {
+  width: 100%;
+  resize: none;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  padding: 0.5rem 2.1rem 0.5rem 0.75rem;
+  font-size: 0.82rem;
+  color: #fff;
+  outline: none;
+  text-align: left;
+}
+.assistant-orb-input textarea::placeholder {
+  color: rgba(255, 255, 255, 0.45);
+}
+.assistant-orb-input textarea:focus {
+  border-color: rgba(255, 255, 255, 0.35);
+}
+.assistant-orb-input textarea:disabled {
+  opacity: 0.55;
+}
+.assistant-orb-mic {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+.assistant-orb-mic[data-listening="true"] {
+  color: var(--status-blocked, #f87171);
+  border-color: var(--status-blocked-border-active, rgba(248, 113, 113, 0.6));
+  background: var(--status-blocked-bg-active, rgba(248, 113, 113, 0.15));
+}
+.assistant-orb-send,
+.assistant-orb-secondary,
+.assistant-orb-danger {
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 0.45rem 1.4rem;
+  flex-shrink: 0;
+}
+.assistant-orb-send {
+  min-width: 55%;
+}
+.assistant-orb-send:hover:not(:disabled),
+.assistant-orb-secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+.assistant-orb-send:disabled,
+.assistant-orb-secondary:disabled,
+.assistant-orb-danger:disabled {
+  opacity: 0.5;
+}
+.assistant-orb-danger {
+  border-color: rgba(248, 113, 113, 0.6);
+  background: rgba(220, 38, 38, 0.25);
+}
+.assistant-orb-output {
+  width: 100%;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Soft fade at the bottom edge so a long reply visibly continues (it scrolls) rather than looking cut off. */
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent);
+  padding-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+}
+.assistant-orb-msg {
+  width: 100%;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.92);
+  overflow-wrap: anywhere;
+}
+.assistant-orb-msg--error {
+  color: #fca5a5;
+}
+.assistant-orb-msg--confirm {
+  color: #fecaca;
+}
+.assistant-orb-confirm-row {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-top: 0.4rem;
+}
+.assistant-orb-remaining {
+  font-size: 0.68rem;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+
+/* First-open introduction inside the Assistant circle. The ring is a still, full-colour ring with a soft glow. */
+.assistant-orb[data-state="intro"] .assistant-orb-glow {
+  opacity: 0.4;
+}
+.assistant-orb-intro {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  text-align: center;
+}
+.assistant-orb-intro-hello {
+  font-size: clamp(0.85rem, 3.4vw, 1.05rem);
+  color: rgba(220, 225, 245, 0.8);
+}
+.assistant-orb-intro-name {
+  font-size: clamp(1.7rem, 7.6vw, 2.8rem);
+  font-weight: 800;
+  line-height: 1.05;
+  color: #fff;
+}
+.assistant-orb-intro-role {
+  font-size: clamp(0.85rem, 3.4vw, 1.05rem);
+  color: rgba(220, 225, 245, 0.8);
+}
+.assistant-orb-intro-tagline {
+  font-size: clamp(0.9rem, 3.6vw, 1.15rem);
+  color: #d9c7ff;
+  margin-top: 0.25rem;
+}
+.assistant-orb-intro-start {
+  margin-top: 0.6rem;
+  padding: 0.55rem 1.6rem;
+  border-radius: 9999px;
+  border: 1.5px solid #8b5cf6;
+  background: rgba(139, 92, 246, 0.18);
+  color: #e9defe;
+  font-size: clamp(0.85rem, 3.4vw, 1rem);
+  font-weight: 600;
+}
+.assistant-orb-intro-start:hover {
+  background: rgba(139, 92, 246, 0.32);
+}
+
+.assistant-orb-subtitle {
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  color: rgba(200, 210, 255, 0.5);
+  line-height: 1.1;
+}
+
+.assistant-orb-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  justify-content: center;
+  margin-top: 0.35rem;
+}
+.assistant-orb-option {
+  border-radius: 9999px;
+  border: 1px solid rgba(139, 92, 246, 0.7);
+  background: rgba(139, 92, 246, 0.18);
+  color: #e9defe;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.3rem 0.8rem;
+}
+.assistant-orb-option:hover:not(:disabled) {
+  background: rgba(139, 92, 246, 0.34);
+}
+.assistant-orb-option:disabled {
+  opacity: 0.5;
+}
+
+/* ── Stan Ding mascot (StanMascot.tsx) ───────────────────────────────
+   One 8-frame sprite strip; frame i sits at background-position i*100/7 %.
+   0 idle · 2 blink · 3-4 wave · 5-7 smile/thumbs-up. States with no
+   dedicated frame (listening, thinking, acting, error) reuse frame 0 with
+   wrapper motion. Reduced motion shows a still frame per state. */
+.stan-mascot {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  line-height: 0;
+}
+.stan-mascot-body {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 90%;
+}
+.stan-mascot-sprite {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: url("/stan/stan-sprite.webp") no-repeat 0 0 / 800% 100%;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.35));
+}
+.stan-mascot-q {
+  position: absolute;
+  top: -2%;
+  right: -6%;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1;
+  color: #ffd27a;
+  animation: stan-q 1.6s ease-in-out infinite;
+}
+.stan-mascot[data-state="idle"] .stan-mascot-body { animation: stan-bob 4s ease-in-out infinite; }
+.stan-mascot[data-state="idle"] .stan-mascot-sprite { animation: stan-blink 5s step-end infinite; }
+.stan-mascot[data-state="greeting"] .stan-mascot-sprite { animation: stan-wave 1.4s step-end 3 forwards; }
+.stan-mascot[data-state="listening"] .stan-mascot-body { animation: stan-tilt 2.2s ease-in-out infinite; }
+.stan-mascot[data-state="thinking"] .stan-mascot-body { animation: stan-sway 2.6s ease-in-out infinite; }
+.stan-mascot[data-state="thinking"] .stan-mascot-sprite { filter: drop-shadow(0 0 10px rgba(150, 160, 255, 0.8)); }
+.stan-mascot[data-state="acting"] .stan-mascot-body { animation: stan-focus 0.9s ease-in-out infinite; }
+.stan-mascot[data-state="acting"] .stan-mascot-sprite { filter: drop-shadow(0 0 10px rgba(120, 255, 200, 0.7)); }
+.stan-mascot[data-state="success"] .stan-mascot-sprite { animation: stan-cheer 1.2s step-end 1 forwards; }
+.stan-mascot[data-state="error"] .stan-mascot-body { transform: rotate(-7deg); animation: stan-puzzle 2s ease-in-out infinite; }
+
+@keyframes stan-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3%); } }
+@keyframes stan-blink { 0%, 90% { background-position: 0 0; } 92%, 96% { background-position: calc(100% * 2 / 7) 0; } 97%, 100% { background-position: 0 0; } }
+@keyframes stan-wave { 0% { background-position: calc(100% * 3 / 7) 0; } 25% { background-position: calc(100% * 4 / 7) 0; } 50% { background-position: calc(100% * 3 / 7) 0; } 75%, 100% { background-position: calc(100% * 4 / 7) 0; } }
+@keyframes stan-cheer { 0% { background-position: calc(100% * 5 / 7) 0; } 30% { background-position: calc(100% * 6 / 7) 0; } 60% { background-position: 100% 0; } 80%, 100% { background-position: calc(100% * 6 / 7) 0; } }
+@keyframes stan-tilt { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(5deg) translateY(-2%); } }
+@keyframes stan-sway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+@keyframes stan-focus { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05) translateY(-2%); } }
+@keyframes stan-puzzle { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(-3deg); } }
+@keyframes stan-q { 0%, 100% { transform: translateY(0); opacity: 0.8; } 50% { transform: translateY(-4px); opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .stan-mascot-body, .stan-mascot-sprite, .stan-mascot-q { animation: none !important; }
+  .stan-mascot[data-state="greeting"] .stan-mascot-sprite { background-position: calc(100% * 4 / 7) 0; }
+  .stan-mascot[data-state="success"] .stan-mascot-sprite { background-position: calc(100% * 6 / 7) 0; }
+}
+
+/* Circle header, per the mockup: mascot upper-left, name + tagline beside it, status pill below. */
+.assistant-orb-head {
+  display: grid !important;
+  grid-template-columns: auto 1fr;
+  grid-template-areas: "mascot text" "mascot pill";
+  align-items: center;
+  justify-items: start;
+  column-gap: 0.6rem;
+  row-gap: 0.15rem;
+  width: 100%;
+}
+.assistant-orb-head .stan-mascot { grid-area: mascot; }
+.assistant-orb-head-text { grid-area: text; text-align: left; min-width: 0; }
+.assistant-orb-head .assistant-orb-status {
+  grid-area: pill;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.12rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.assistant-orb-head .assistant-orb-status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: #5be3a0;
+}
+.assistant-orb[data-state="error"] .assistant-orb-head .assistant-orb-status::before { background-color: #ffb347; }
+.assistant-orb[data-state="thinking"] .assistant-orb-head .assistant-orb-status::before,
+.assistant-orb[data-state="acting"] .assistant-orb-head .assistant-orb-status::before { background-color: #8ea2ff; }
+
+/* Dashboard Stan Ding entry point. */
+.stan-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.3rem 0.85rem 0.3rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid rgba(160, 140, 255, 0.45);
+  background: linear-gradient(135deg, rgba(60, 40, 120, 0.55), rgba(20, 20, 50, 0.7));
+  color: #fff;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.stan-entry:hover { transform: translateY(-1px); box-shadow: 0 0 14px rgba(150, 120, 255, 0.45); }
+.stan-entry-name { display: block; font-size: 0.95rem; font-weight: 700; line-height: 1.1; }
+.stan-entry-sub { display: block; font-size: 0.68rem; opacity: 0.75; line-height: 1.2; }
+
+/* Larger Stan presence (character size refinement). Sizes override StanMascot's inline px so they scale responsively. */
+.stan-mascot.stan-orb-mascot {
+  --stan-h: clamp(104px, calc(var(--orb-size) * 0.31), 170px);
+  height: var(--stan-h) !important;
+  width: calc(var(--stan-h) * 0.7917) !important;
+}
+.assistant-orb-face:has(.assistant-orb-head) { padding-top: 8%; }
+.assistant-orb-head { column-gap: 0.4rem; }
+.assistant-orb-head .assistant-orb-title { font-size: clamp(1.25rem, 5.2vw, 2rem); }
+.assistant-orb-head .assistant-orb-subtitle { font-size: clamp(0.62rem, 2.4vw, 0.85rem); }
+.assistant-orb-head .assistant-orb-status { font-size: clamp(0.66rem, 2.6vw, 0.82rem); }
+
+.stan-hero {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: #fff;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+.stan-hero:hover { transform: translateY(-2px); filter: drop-shadow(0 0 14px rgba(150, 120, 255, 0.5)); }
+.stan-hero:focus-visible { outline: 2px solid #9a4dff; outline-offset: 4px; border-radius: 12px; }
+.stan-mascot.stan-hero-mascot {
+  --stan-h: clamp(120px, 24vw, 200px);
+  height: var(--stan-h) !important;
+  width: calc(var(--stan-h) * 0.7917) !important;
+}
+.stan-hero-text { display: flex; flex-direction: column; gap: 0.1rem; }
+.stan-hero-name {
+  font-size: clamp(1.5rem, 5.5vw, 2.4rem);
+  font-weight: 800;
+  font-style: italic;
+  line-height: 1;
+  white-space: nowrap;
+}
+.stan-hero-name em { font-style: italic; color: #ffc61a; }
+.stan-hero-sub { font-size: clamp(0.8rem, 2.6vw, 1.05rem); opacity: 0.85; }
+.assistant-orb-head { padding-right: 1.9rem; }
+.assistant-orb-head .assistant-orb-head-text { align-self: end; }
+.assistant-orb-head .assistant-orb-status { align-self: start; margin-top: 0.3rem; }
+.assistant-orb-head .assistant-orb-title { font-size: clamp(1.05rem, 4.2vw, 1.7rem); white-space: nowrap; }
+
+/* Final positioning: keep Stan's cap, headphones and body inside the circle (and through tilt / scale animations). */
+.assistant-orb-face:has(.assistant-orb-head) { padding-top: 12%; }
+.assistant-orb-head { grid-template-columns: auto auto; justify-content: center; padding-right: 0; column-gap: 0.7rem; }
+.assistant-orb-head .stan-orb-mascot { margin: 0.5rem 0 0.4rem 0.9rem; }
+.assistant-orb-head .assistant-orb-head-text { padding-right: 1.4rem; }
+
+/* ==========================================================================
+   Unified header capsules (STAN-ACCESS-02)
+   Center: clock + Stan Ding as two equal inner capsules in one outer capsule (cyan -> purple rim).
+   Right (desktop): hamburger + profile + bell in one outer capsule (cyan rim).
+   Both outer capsules share height, border, radius and finish; the row stays 65px.
+   ========================================================================== */
+.app-header {
+  --cap-h: 56px; /* outer capsule */
+  --cap-in: 44px; /* inner capsules / circles */
+}
+.app-header .header-center-capsule,
+.app-header .nav-end-cluster {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--cap-h);
+  padding: 4px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  box-sizing: border-box;
+}
+.app-header .header-center-capsule {
+  display: grid;
+  grid-template-columns: 1fr 1fr; /* two equal inner capsules */
+  background:
+    linear-gradient(180deg, #131b2b, #0a0f1b) padding-box,
+    linear-gradient(90deg, #19c3ff, #7a6cff 55%, #b04dff) border-box;
+  box-shadow: 0 0 14px rgba(70, 150, 255, 0.35), 0 0 22px rgba(160, 80, 255, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.app-header .nav-end-cluster {
+  background:
+    linear-gradient(180deg, #131b2b, #0a0f1b) padding-box,
+    linear-gradient(90deg, #19c3ff, #3a9bff) border-box;
+  box-shadow: 0 0 14px rgba(40, 170, 255, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* inner capsules: same size, radius, padding and metallic finish */
+.app-header .header-center-capsule .standup-header-datetime,
+.app-header .header-center-capsule .stan-header-btn {
+  height: var(--cap-in);
+  min-width: 0;
+  margin: 0;
+  border-radius: 999px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 14px;
+  background: linear-gradient(180deg, #222b3b 0%, #121826 55%, #0b0f1a 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top-color: rgba(255, 255, 255, 0.3);
+}
+.app-header .header-center-capsule .standup-header-datetime {
+  box-shadow: inset 0 0 12px rgba(0, 190, 255, 0.18), 0 0 8px rgba(0, 190, 255, 0.3);
+}
+.app-header .header-center-capsule .stan-header-btn {
+  gap: 0.5rem;
+  color: #fff;
+  box-shadow: inset 0 0 12px rgba(150, 90, 255, 0.22), 0 0 8px rgba(150, 90, 255, 0.35);
+  border-color: rgba(176, 120, 255, 0.45);
+  border-top-color: rgba(200, 160, 255, 0.6);
+}
+.app-header .header-center-capsule .stan-mascot { margin: -2px 0; }
+.app-header .header-center-capsule .stan-header-name { font-size: 0.95rem; }
+.app-header .header-center-capsule .standup-header-datetime-day { font-size: 28px; }
+.app-header .header-center-capsule .standup-header-datetime-divider { margin: 4px 10px; }
+.app-header .header-center-capsule .standup-header-datetime-time { font-size: 14px; }
+.app-header .header-center-capsule .standup-header-datetime-date { font-size: 11px; }
+
+/* right capsule: identical circles and a same-height profile capsule */
+.app-header .nav-end-cluster .nav-utility-cluster { gap: 0; }
+.app-header .nav-end-cluster .hamburger-btn,
+.app-header .nav-end-cluster .nav-bell-btn {
+  width: var(--cap-in);
+  height: var(--cap-in);
+  border-radius: 50%;
+}
+.app-header .nav-end-cluster .nav-profile {
+  height: var(--cap-in);
+  border-radius: 999px;
+  padding-top: 0;
+  padding-bottom: 0;
+  max-width: 190px;
+}
+.app-header .nav-end-cluster .nav-profile-wrap,
+.app-header .nav-end-cluster .nav-bell-wrap,
+.app-header .nav-end-cluster .nav-hamburger-wrap { display: flex; align-items: center; }
+
+/* narrower desktop / tablet: hide the Stan name (character only) before anything overlaps */
+@media (max-width: 1000px) and (min-width: 761px) {
+  .app-header .header-center-capsule .stan-header-name { display: none; }
+  .app-header .header-center-capsule { grid-template-columns: max-content 44px; }
+  .app-header .header-center-capsule .stan-header-btn { padding: 0; }
+}
+
+/* phones: compact capsule, mascot only; the right side stays avatar + bell (the logo is the menu trigger) */
+@media (max-width: 760px) {
+  .app-header { --cap-h: 44px; --cap-in: 34px; }
+  .app-header .nav-end-cluster { display: none; }
+  .app-header .header-center-capsule {
+    gap: 3px;
+    padding: 3px;
+    border-width: 1.5px;
+    grid-template-columns: max-content 34px;
+  }
+  .app-header .header-center-capsule .standup-header-datetime { padding: 0 clamp(3px, 1.6vw, 8px); height: var(--cap-in); }
+  .app-header .header-center-capsule .stan-header-btn { padding: 0; width: 34px; }
+  .app-header .header-center-capsule .stan-header-name { display: none; }
+  .app-header .header-center-capsule .standup-header-datetime-day { font-size: clamp(16px, 5.4vw, 24px); }
+  .app-header .header-center-capsule .standup-header-datetime-time { font-size: clamp(8.5px, 2.7vw, 13px); }
+  .app-header .header-center-capsule .standup-header-datetime-date { font-size: clamp(7px, 2.1vw, 9.5px); }
+  .app-header .header-center-capsule .standup-header-datetime-divider { margin: 4px clamp(3px, 1.2vw, 7px); }
+  .nav-mobile-trigger { --hdr-p: clamp(32px, 9.5vw, 40px); }
+}
+@media (max-width: 340px) {
+  .app-header .header-center-capsule { grid-template-columns: max-content 28px; padding: 2px; }
+  .app-header .header-center-capsule .stan-header-btn { width: 28px; }
+}
+.stan-header-btn { display: inline-flex; align-items: center; cursor: pointer; font-weight: 700; white-space: nowrap; }
+.stan-header-btn:focus-visible { outline: 2px solid #9a4dff; outline-offset: 2px; }
+.stan-header-btn:hover { filter: brightness(1.15); }
+@media (max-width: 340px) {
+  .app-header .header-center-capsule { grid-template-columns: max-content 24px; gap: 2px; padding: 2px; border-width: 1px; }
+  .app-header .header-center-capsule .stan-header-btn { width: 24px; }
+  .app-header .header-center-capsule .stan-header-btn .stan-mascot { height: 30px !important; width: 24px !important; }
+  .nav-mobile-trigger { --hdr-p: 30px; margin-right: 4px; }
+}
+@media (max-width: 340px) {
+  .app-header-inner { gap: 2px; }
+  .app-header .header-center-capsule .standup-header-datetime { padding: 0 3px; }
+  .app-header .header-center-capsule .standup-header-datetime-day { font-size: 14px; }
+  .app-header .header-center-capsule .standup-header-datetime-divider { margin: 4px 3px; }
+  .app-header .header-center-capsule .standup-header-datetime-time { font-size: 7.5px; }
 }

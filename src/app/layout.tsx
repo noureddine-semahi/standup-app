@@ -4,6 +4,7 @@ import "./globals.css";
 import Header from "@/components/Header";
 import RegisterSW from "@/components/RegisterSW";
 import { LanguageProvider } from "@/lib/i18n/LanguageProvider";
+import { AssistantProvider } from "@/components/AssistantProvider";
 
 // One monospace/LCD-adjacent voice app-wide — the seven-segment-display
 // world's typography (see .impeccable/surfaces/src-app-page-tsx.md), not a
@@ -59,11 +60,13 @@ export default function RootLayout({
       <body>
         <RegisterSW />
         <LanguageProvider>
+          <AssistantProvider>
           <div className="app-shell">
             <div className="app-bg" />
             <Header />
             <main className="app-main">{children}</main>
           </div>
+          </AssistantProvider>
         </LanguageProvider>
       </body>
     </html>

@@ -3050,6 +3050,7 @@ export const es: Record<keyof typeof en, string> = {
   "assistant.tasks.retry": "Intentar de nuevo",
   "assistant.tasks.back": "Volver a la conversación",
   "assistant.tasks.backShort": "Volver",
+  "assistant.joke.cancelled": "Sin problema.",
   "assistant.tasks.intro": "Tienes {count} tareas hoy.",
   "assistant.tasks.introOne": "Tienes 1 tarea hoy.",
   "assistant.tasks.listLabel": "Lista de tareas de hoy",

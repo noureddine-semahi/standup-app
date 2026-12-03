@@ -3055,6 +3055,7 @@ export const en = {
   "assistant.tasks.retry": "Try again",
   "assistant.tasks.back": "Back to conversation",
   "assistant.tasks.backShort": "Back",
+  "assistant.joke.cancelled": "No problem.",
   "assistant.tasks.intro": "You have {count} tasks today.",
   "assistant.tasks.introOne": "You have 1 task today.",
   "assistant.tasks.listLabel": "Today’s tasks list",

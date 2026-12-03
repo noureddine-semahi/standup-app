@@ -3,13 +3,16 @@
 import { useState, useEffect, useRef, useTransition } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { createPortal } from "react-dom";
-import { X, Mic, StopCircle, CheckCircle2, Volume2, VolumeX, RotateCcw } from "lucide-react";
+import { X, Mic, CheckCircle2, Volume2, VolumeX, RotateCcw, Pause, Play, Keyboard, PhoneOff, Settings2 } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { toISODate, addDays } from "@/lib/supabase/db";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import type { TranslationKey } from "@/lib/i18n/en";
 import StanMascot, { type StanState } from "@/components/StanMascot";
 import { useStanVoice } from "@/lib/assistant/voice";
+import { useVoiceListener, type ListenIssue } from "@/lib/assistant/recognition";
+import VoiceSettingsPanel from "@/components/VoiceSettingsPanel";
+import VoiceTranscript, { type TranscriptMessage } from "@/components/VoiceTranscript";
 import { resolveNavigation, type NavTab, type NavOption, type NavResult } from "@/lib/assistant/navigation";
 
 type ToolCall = { name: string; input: Record<string, any> };
@@ -34,6 +37,11 @@ type SendingKind = "message" | "confirm";
 // Remembered per device: the introduction shows only the first time the Assistant is opened.
 const INTRO_SEEN_KEY = "standup.assistant.introSeen";
 
+/** After Stan finishes speaking, wait this long before listening again (so his own voice is never picked up). */
+const RESUME_LISTEN_DELAY_MS = 650;
+
+type ChatMsg = { id: number; role: "user" | "stan" | "error"; text: string; response?: AssistantResponse };
+
 /** Quick-access assistant — add a goal or act on an existing one via a short plain-language request. Free tier, capped monthly (see src/lib/assistant/usage.ts); single-turn per submission, not a persistent chat thread. Shown as a circular pop-up whose outer colour ring rotates while a request is genuinely in flight (see .assistant-orb in globals.css). */
 export default function AssistantPanel({ onClose, onActionTaken }: AssistantPanelProps) {
   const { t, language } = useLanguage();
@@ -53,10 +61,36 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
   const [error, setError] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
   const [showIntro, setShowIntro] = useState(false);
-  const [listening, setListening] = useState(false);
-  const [voiceSupported, setVoiceSupported] = useState(false);
-  const recognitionRef = useRef<any>(null);
+  // Voice Conversation Mode: hands-free listen -> submit -> reply (shown + spoken) -> listen again.
+  const [voiceMode, setVoiceMode] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [view, setView] = useState<"chat" | "settings">("chat");
+  const [notice, setNotice] = useState<string | null>(null);
+  // The whole conversation (typed and spoken), kept while the Assistant is open so switching modes never loses it.
+  const [messages, setMessages] = useState<ChatMsg[]>([]);
+  const msgId = useRef(0);
+  const inFlight = useRef(false); // one request at a time: no duplicate submissions, no repeated task actions
+  const lastSubmit = useRef({ text: "", at: 0 });
+  const submitRef = useRef<(text: string) => void>(() => {});
   const listeningRef = useRef(false);
+  const recLang = language === "es" ? (navigator.language?.toLowerCase().startsWith("es") ? navigator.language : "es-ES") : navigator.language?.toLowerCase().startsWith("en") ? navigator.language : "en-US";
+  const listener = useVoiceListener({
+    lang: recLang,
+    onUtterance: (text) => submitRef.current(text),
+    onIssue: (issue: ListenIssue, detail?: string) => {
+      if (issue === "denied") {
+        setVoiceMode(false);
+        setNotice(t("assistant.voiceMode.micDenied"));
+      } else if (issue === "error") {
+        setPaused(true);
+        setNotice(t("assistant.voiceMode.micError"));
+      } else if (detail !== "retry") {
+        setPaused(true); // nothing heard twice in a row: stop and wait for the user, never loop
+        setNotice(t("assistant.voiceMode.noSpeech"));
+      }
+    },
+  });
+  const listening = listener.listening;
   listeningRef.current = listening;
   // Spoken replies (browser Speech Synthesis only: no AI request, no credits). Never speaks while the mic is listening.
   const voice = useStanVoice(language, () => listeningRef.current);
@@ -72,49 +106,41 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     }
     document.body.style.overflow = "hidden";
 
-    // Browser-native speech-to-text — Chrome (desktop and Android) supports
-    // it well, Safari/iOS is spotty, Firefox doesn't have it at all. Just
-    // hide the mic button entirely rather than show something that'll
-    // silently fail on an unsupported browser.
-    const SpeechRecognitionCtor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (SpeechRecognitionCtor) setVoiceSupported(true);
-
     return () => {
       document.body.style.overflow = "unset";
-      recognitionRef.current?.abort?.();
     };
   }, []);
 
-  function toggleListening() {
-    if (voice.speaking) return; // the microphone stays off while Stan is talking
-    if (listening) {
-      recognitionRef.current?.stop?.();
-      return;
-    }
-
-    const SpeechRecognitionCtor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRecognitionCtor) return;
-
-    const recognition = new SpeechRecognitionCtor();
-    recognition.lang = navigator.language || "en-US";
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-
-    recognition.onresult = (event: any) => {
-      const transcript = event.results[0]?.[0]?.transcript ?? "";
-      if (!transcript) return;
-      // Fills the box rather than sending automatically — a misheard word
-      // shouldn't be able to trigger the wrong action on a real goal
-      // without a chance to glance at it first.
-      setInput((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
-    };
-    recognition.onerror = () => setListening(false);
-    recognition.onend = () => setListening(false);
-
-    recognitionRef.current = recognition;
-    setListening(true);
-    recognition.start();
+  // The microphone is only ever opened by an explicit tap, and never while Stan is talking.
+  function enterVoiceMode() {
+    if (voice.active || busy) return;
+    setNotice(null);
+    setPaused(false);
+    setView("chat");
+    setVoiceMode(true);
+    listener.start(); // inside the click, so the browser's permission prompt is allowed
   }
+
+  function exitVoiceMode(stopSpeech: boolean) {
+    listener.stop();
+    setVoiceMode(false);
+    setPaused(false);
+    if (stopSpeech) voice.stop();
+  }
+
+  function togglePause() {
+    if (paused) {
+      setNotice(null);
+      setPaused(false);
+      listener.start();
+    } else {
+      setPaused(true);
+      listener.stop();
+    }
+  }
+
+  const addMsg = (role: ChatMsg["role"], text: string, response?: AssistantResponse) =>
+    setMessages((m) => [...m, { id: ++msgId.current, role, text, response }]);
 
   async function postToAssistant(payload: Record<string, any>) {
     const {
@@ -147,7 +173,10 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
 
   // Speak each new response (answers, confirmations, navigation confirmations) from the text already on screen.
   useEffect(() => {
-    if (lastResponse?.message) announceVoice(lastResponse.message);
+    if (lastResponse?.message) {
+      addMsg("stan", lastResponse.message, lastResponse);
+      announceVoice(lastResponse.message);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastResponse]);
 
@@ -210,9 +239,18 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     goTo(nav.path, nav.tab, message);
   }
 
-  async function handleSend() {
-    const message = input.trim();
-    if (!message || busy) return;
+  function handleSend() {
+    void submit(input);
+  }
+
+  async function submit(raw: string) {
+    const message = raw.trim();
+    if (!message || busy || inFlight.current) return;
+    // The same words twice in a row within a moment are one request (a double tap, or an echoed transcript).
+    const now = Date.now();
+    if (lastSubmit.current.text === message && now - lastSubmit.current.at < 2500) return;
+    lastSubmit.current = { text: message, at: now };
+    addMsg("user", message);
 
     // Plain navigation ("open my notes", "go back", "show Friday") is resolved right here: no AI request,
     // so it costs no usage. Anything else falls through to the Assistant as before.
@@ -222,6 +260,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
       return;
     }
 
+    inFlight.current = true;
     setSending(true);
     setSendingKind("message");
     setError(null);
@@ -237,18 +276,23 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     } catch (e: any) {
       setError(e?.message ?? t("assistant.somethingWentWrong"));
     } finally {
+      inFlight.current = false;
       setSending(false);
       setSendingKind(null);
     }
   }
+  submitRef.current = (text) => void submit(text);
+  const busyRef = useRef(false);
+  busyRef.current = busy;
 
   // remove_goal is the only irreversible one of the 5 tools, so the server
   // never executes it straight off a model decision — it comes back here as
   // requiresConfirmation instead, and only a deliberate tap on this button
   // resends the exact same tool call with confirmedAction to actually apply it.
   async function handleConfirmDelete() {
-    if (!lastResponse?.confirmAction || sending) return;
+    if (!lastResponse?.confirmAction || sending || inFlight.current) return;
 
+    inFlight.current = true;
     setSending(true);
     setSendingKind("confirm");
     setError(null);
@@ -260,6 +304,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     } catch (e: any) {
       setError(e?.message ?? t("assistant.somethingWentWrong"));
     } finally {
+      inFlight.current = false;
       setSending(false);
       setSendingKind(null);
     }
@@ -321,7 +366,16 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
                 ? t("assistant.needsConfirm")
                 : t("assistant.reply")
             : t("assistant.ready");
-  const shownStatus = voice.speaking && !busy && orbState !== "error" ? t("assistant.speaking") : statusText;
+  const shownStatus =
+    voice.speaking && !busy && orbState !== "error"
+      ? t("assistant.speaking")
+      : listening && !busy
+        ? listener.hearing
+          ? t("assistant.voiceMode.hearing")
+          : t("assistant.listening")
+        : voiceMode && paused && !busy
+          ? t("assistant.voiceMode.paused")
+          : statusText;
 
   // Esc dismisses, but never mid-request. (Never closes by itself after an action.)
   useEffect(() => {
@@ -331,6 +385,78 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [busy, onClose]);
+
+  // --- Voice Conversation lifecycle, driven by real events (recognition results, request results, speech playback) ---
+  // Listening may run only when nothing else is going on: not while a request is in flight, not while Stan is
+  // speaking (or about to), not while Settings is open, and not while a delete is waiting for an explicit tap.
+  const awaitingConfirm = !!lastResponse?.requiresConfirmation && !error;
+  const canListen = voiceMode && !paused && view === "chat" && !busy && !voice.active && !awaitingConfirm && listener.supported;
+  useEffect(() => {
+    if (!canListen || listening) return;
+    // Resume a short beat after Stan's voice has ended, so his own speech is never picked up as the user's.
+    const id = setTimeout(() => listener.start(), RESUME_LISTEN_DELAY_MS);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canListen, listening]);
+  useEffect(() => {
+    if (!canListen && listening) listener.stop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canListen, listening]);
+
+  // The app going to the background ends listening and speech; the conversation waits, paused.
+  useEffect(() => {
+    function onHidden() {
+      if (!document.hidden) return;
+      listener.stop();
+      voice.stop();
+      setPaused(true);
+    }
+    document.addEventListener("visibilitychange", onHidden);
+    return () => document.removeEventListener("visibilitychange", onHidden);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (error) addMsg("error", error);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [error]);
+
+  const responseExtras = (r: AssistantResponse) => (
+    <>
+      {r.requiresConfirmation && (
+        <div className="assistant-orb-confirm-row">
+          <button onClick={handleConfirmDelete} disabled={busy} className="assistant-orb-danger">
+            {sending ? t("assistant.deleting") : t("assistant.yesDeleteIt")}
+          </button>
+          <button onClick={handleCancelDelete} disabled={busy} className="assistant-orb-secondary">
+            {t("assistant.cancel")}
+          </button>
+        </div>
+      )}
+      {r.navOptions && (
+        <div className="assistant-orb-options">
+          {r.navOptions.map((o) => (
+            <button
+              key={o.path}
+              type="button"
+              disabled={busy}
+              className="assistant-orb-option"
+              onClick={() => goTo(o.path, o.tab, o.note === "teamGoals" ? t("assistant.nav.teamGoals") : t("assistant.nav.opened", { name: navName(o.names) }))}
+            >
+              {navName(o.names)}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+  const transcript: TranscriptMessage[] = messages.map((m) => ({
+    id: m.id,
+    role: m.role,
+    text: m.text,
+    extras: m.response && m.response === lastResponse && !error ? responseExtras(m.response) : undefined,
+  }));
+  const activity = voice.speaking ? "speaking" : listener.hearing ? "hearing" : listening ? "listening" : "off";
 
   const modalContent = (
     <div
@@ -343,6 +469,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
         className="assistant-orb"
         data-state={orbState}
         data-speaking={voice.speaking}
+        data-listening={listening}
         role="dialog"
         aria-modal="true"
         aria-label={t("assistant.title")}
@@ -403,6 +530,49 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
                 {t("assistant.introStart")}
               </button>
             </div>
+          ) : view === "settings" ? (
+            <VoiceSettingsPanel voice={voice} onBack={() => setView("chat")} />
+          ) : voiceMode ? (
+            <>
+              <div className="assistant-orb-vhead">
+                <StanMascot state={mascotState} height={84} className="stan-voice-mascot" />
+                <p className="assistant-orb-status assistant-orb-vstatus" role="status" aria-live="polite">
+                  {shownStatus}
+                </p>
+              </div>
+              <VoiceTranscript messages={transcript} interim={listener.interim} />
+              {notice && (
+                <p className="assistant-orb-notice" role="alert">
+                  {notice}
+                </p>
+              )}
+              <div className="assistant-orb-activity" data-activity={activity} aria-hidden="true">
+                <i />
+                <i />
+                <i />
+                <i />
+                <i />
+              </div>
+              <div className="assistant-orb-voicebar" data-testid="voice-controls">
+                <button type="button" className="assistant-orb-voice assistant-orb-voice--inline" onClick={togglePause} aria-pressed={paused} aria-label={paused ? t("assistant.voiceMode.resume") : t("assistant.voiceMode.pause")} title={paused ? t("assistant.voiceMode.resume") : t("assistant.voiceMode.pause")} data-testid="voice-pause">
+                  {paused ? <Play size={15} /> : <Pause size={15} />}
+                </button>
+                {voice.supported && (
+                  <button type="button" className="assistant-orb-voice assistant-orb-voice--inline" onClick={() => voice.setEnabled(!voice.enabled)} aria-pressed={voice.enabled} aria-label={voice.enabled ? t("assistant.voice.turnOff") : t("assistant.voice.turnOn")} title={voice.enabled ? t("assistant.voice.turnOff") : t("assistant.voice.turnOn")} data-testid="stan-voice-toggle">
+                    {voice.enabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
+                  </button>
+                )}
+                <button type="button" className="assistant-orb-voice assistant-orb-voice--inline" onClick={() => exitVoiceMode(false)} aria-label={t("assistant.voiceMode.keyboard")} title={t("assistant.voiceMode.keyboard")} data-testid="voice-keyboard">
+                  <Keyboard size={15} />
+                </button>
+                <button type="button" className="assistant-orb-voice assistant-orb-voice--inline" onClick={() => setView("settings")} aria-label={t("assistant.voiceSettings.title")} title={t("assistant.voiceSettings.title")} data-testid="voice-settings-btn">
+                  <Settings2 size={15} />
+                </button>
+                <button type="button" className="assistant-orb-voice assistant-orb-voice--inline assistant-orb-voice--end" onClick={() => exitVoiceMode(true)} aria-label={t("assistant.voiceMode.end")} title={t("assistant.voiceMode.end")} data-testid="voice-end">
+                  <PhoneOff size={15} />
+                </button>
+              </div>
+            </>
           ) : (
           <>
           <div className="assistant-orb-head">
@@ -427,22 +597,22 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
                 }
               }}
               disabled={busy}
-              placeholder={listening ? t("assistant.listeningPlaceholder") : t("assistant.inputPlaceholder")}
+              placeholder={t("assistant.inputPlaceholder")}
               aria-label={t("assistant.inputPlaceholder")}
               autoFocus
               rows={2}
             />
-            {voiceSupported && (
+            {listener.supported && (
               <button
                 type="button"
-                onClick={toggleListening}
-                disabled={busy || voice.speaking}
-                title={listening ? t("assistant.stopListening") : t("assistant.speakInstead")}
-                aria-label={listening ? t("assistant.stopListening") : t("assistant.speakInstead")}
+                onClick={enterVoiceMode}
+                disabled={busy || voice.active}
+                title={t("assistant.speakInstead")}
+                aria-label={t("assistant.speakInstead")}
                 className="assistant-orb-mic"
-                data-listening={listening}
+                data-testid="stan-mic"
               >
-                {listening ? <StopCircle size={15} /> : <Mic size={15} />}
+                <Mic size={15} />
               </button>
             )}
           </div>
@@ -477,10 +647,14 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
                   <RotateCcw size={14} />
                 </button>
             )}
+            <button type="button" className="assistant-orb-voice assistant-orb-voice--inline" onClick={() => setView("settings")} aria-label={t("assistant.voiceSettings.title")} title={t("assistant.voiceSettings.title")} data-testid="voice-settings-btn">
+              <Settings2 size={15} />
+            </button>
           </div>
 
           <div className="assistant-orb-output" aria-live="polite">
             {error && <div className="assistant-orb-msg assistant-orb-msg--error">{error}</div>}
+            {notice && !error && <div className="assistant-orb-msg assistant-orb-msg--error" role="alert">{notice}</div>}
 
             {lastResponse && !error && lastResponse.requiresConfirmation && (
               <div className="assistant-orb-msg assistant-orb-msg--confirm">

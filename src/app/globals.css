@@ -18166,3 +18166,69 @@ button.status-chip-trigger[aria-expanded="true"] {
 .assistant-orb-actions { display: flex; align-items: center; justify-content: center; gap: 0.5rem; width: 100%; flex-shrink: 0; }
 .assistant-orb-actions .assistant-orb-send { min-width: 0; flex: 0 1 55%; }
 .assistant-orb-voice--inline, .assistant-orb-voice--inline.assistant-orb-voice--replay { position: static; flex-shrink: 0; }
+
+/* STAN-VOICE-02: Voice Conversation Mode, transcript, activity indicator, controls and Voice Settings. */
+.assistant-orb[data-listening="true"]:not([data-state="thinking"]):not([data-state="acting"]) .assistant-orb-ring,
+.assistant-orb[data-listening="true"]:not([data-state="thinking"]):not([data-state="acting"]) .assistant-orb-glow {
+  animation: assistant-orb-spin 7s linear infinite;
+}
+.assistant-orb[data-listening="true"]:not([data-state="thinking"]):not([data-state="acting"]) .assistant-orb-glow { opacity: 0.4; }
+.assistant-orb-vhead { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; flex-shrink: 0; }
+.assistant-orb-vhead .assistant-orb-vstatus {
+  display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.12rem 0.55rem; border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.assistant-orb-vhead .assistant-orb-vstatus::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background-color: #5be3a0; }
+.assistant-orb[data-listening="true"] .assistant-orb-vstatus::before { background-color: #6fd0ff; }
+.assistant-orb[data-speaking="true"] .assistant-orb-vstatus::before { background-color: #ffd36e; }
+.assistant-orb-transcript {
+  width: 100%; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 0.4rem; padding: 0.15rem 0.1rem;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14px, #000 calc(100% - 10px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 14px, #000 calc(100% - 10px), transparent);
+}
+.vt-msg { display: flex; flex-direction: column; gap: 0.3rem; max-width: 88%; }
+.vt-msg--user { align-self: flex-end; align-items: flex-end; }
+.vt-msg--stan, .vt-msg--error { align-self: flex-start; align-items: flex-start; }
+.vt-bubble { padding: 0.3rem 0.6rem; border-radius: 12px; font-size: 0.78rem; line-height: 1.3; overflow-wrap: anywhere; }
+.vt-msg--user .vt-bubble { background-color: rgba(120, 160, 255, 0.22); border: 1px solid rgba(140, 170, 255, 0.35); border-bottom-right-radius: 4px; }
+.vt-msg--stan .vt-bubble { background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14); border-bottom-left-radius: 4px; }
+.vt-msg--error .vt-bubble { background-color: rgba(220, 38, 38, 0.18); border: 1px solid rgba(248, 113, 113, 0.5); }
+.vt-msg--interim .vt-bubble { opacity: 0.65; font-style: italic; }
+.assistant-orb-notice { font-size: 0.72rem; text-align: center; color: #ffb347; flex-shrink: 0; }
+.assistant-orb-activity { display: flex; align-items: center; justify-content: center; gap: 3px; height: 16px; flex-shrink: 0; }
+.assistant-orb-activity i { width: 3px; height: 4px; border-radius: 2px; background-color: rgba(255, 255, 255, 0.25); display: block; }
+.assistant-orb-activity[data-activity="listening"] i { background-color: rgba(111, 208, 255, 0.55); }
+.assistant-orb-activity[data-activity="hearing"] i { background-color: #6fd0ff; animation: vt-bar 0.7s ease-in-out infinite; }
+.assistant-orb-activity[data-activity="speaking"] i { background-color: #ffd36e; animation: vt-bar 0.9s ease-in-out infinite; }
+.assistant-orb-activity i:nth-child(2) { animation-delay: 0.12s !important; }
+.assistant-orb-activity i:nth-child(3) { animation-delay: 0.24s !important; }
+.assistant-orb-activity i:nth-child(4) { animation-delay: 0.36s !important; }
+.assistant-orb-activity i:nth-child(5) { animation-delay: 0.48s !important; }
+@keyframes vt-bar { 0%, 100% { height: 4px; } 50% { height: 15px; } }
+@media (prefers-reduced-motion: reduce) { .assistant-orb-activity i { animation: none !important; height: 9px; } }
+.assistant-orb-voicebar { display: flex; align-items: center; justify-content: center; gap: 0.45rem; flex-shrink: 0; }
+.assistant-orb-voice--end { color: #ff9a9a; }
+.assistant-orb-voice--end:hover:not(:disabled) { background-color: rgba(220, 38, 38, 0.3); }
+.assistant-orb-vs { width: 100%; height: 100%; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.45rem; font-size: 0.78rem; }
+.assistant-orb-vs .vs-head { display: flex; align-items: center; gap: 0.5rem; }
+.assistant-orb-vs h2 { font-size: 0.95rem; font-weight: 700; }
+.assistant-orb-vs .vs-row { display: grid; grid-template-columns: 4.2rem 1fr 2.4rem; align-items: center; gap: 0.4rem; }
+.assistant-orb-vs .vs-row--stack { grid-template-columns: 1fr; gap: 0.2rem; }
+.assistant-orb-vs select { width: 100%; background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 8px; color: #fff; padding: 0.25rem 0.4rem; font-size: 0.75rem; }
+.assistant-orb-vs select option, .assistant-orb-vs select optgroup { color: #111; }
+.assistant-orb-vs input[type="range"] { width: 100%; accent-color: #9a8cff; }
+.assistant-orb-vs output { font-size: 0.7rem; opacity: 0.75; text-align: right; }
+.assistant-orb-vs .vs-check { display: flex; align-items: center; gap: 0.45rem; }
+.assistant-orb-vs .vs-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: center; }
+.assistant-orb-vs .vs-actions button { padding: 0.35rem 0.8rem; }
+.assistant-orb-vs .vs-note { font-size: 0.72rem; color: #ffb347; }
+.assistant-orb-actions .assistant-orb-send { flex: 1 1 auto; max-width: 50%; }
+.assistant-orb-vs { gap: 0.3rem; }
+.assistant-orb-vs .vs-actions { flex-wrap: nowrap; }
+.assistant-orb-vs .vs-actions button { padding: 0.3rem 0.55rem; font-size: 0.72rem; white-space: nowrap; }
+.assistant-orb-vs .vs-head { margin-bottom: 0.1rem; }
+.assistant-orb-vhead { gap: 0.15rem; }
+.assistant-orb-transcript { min-height: 5.5rem; }
+.assistant-orb-vs .vs-actions { flex-wrap: wrap; gap: 0.35rem; }
+.assistant-orb-vs .vs-actions button { flex: 0 0 auto; }

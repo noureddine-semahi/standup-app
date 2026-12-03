@@ -363,6 +363,16 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
       : lastResponse
         ? "finished"
         : "idle";
+  // Stan keeps his talking pose across the short pauses between spoken chunks, so he does not flick to another pose mid-reply.
+  const [speakingHeld, setSpeakingHeld] = useState(false);
+  useEffect(() => {
+    if (voice.speaking) {
+      setSpeakingHeld(true);
+      return;
+    }
+    const t = setTimeout(() => setSpeakingHeld(false), 700);
+    return () => clearTimeout(t);
+  }, [voice.speaking]);
   const mascotState: StanState = showIntro
     ? voice.speaking
       ? "speaking"
@@ -375,7 +385,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
           ? "error"
           : listening
             ? "listening"
-            : voice.speaking
+            : speakingHeld
               ? "speaking"
               : voiceMode && paused
                 ? "paused"

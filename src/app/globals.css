@@ -18277,7 +18277,7 @@ button.status-chip-trigger[aria-expanded="true"] {
 
 /* STAN-VOICE-06: expressive face layer (Assistant circle only). Eyes + mouth are vector overlays on the sprite's
    idle frame; every animation below is bound to a real state (recognition active, request in flight, playback). */
-.stan-mascot[data-expressive="true"] .stan-mascot-sprite { animation: none !important; background-position: 0 0 !important; }
+.stan-mascot[data-expressive="true"] .stan-mascot-sprite { animation: none !important; }
 .stan-face { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .sf-visor { fill: #05060c; }
 .sf-eye { fill: #5fdcff; filter: drop-shadow(0 0 3px rgba(80, 210, 255, 0.9)); transform-box: fill-box; transform-origin: center; transition: transform 0.2s ease, opacity 0.25s ease; }
@@ -18448,3 +18448,134 @@ button.status-chip-trigger[aria-expanded="true"] {
   .assistant-orb-face:has(.assistant-orb-head) { padding-top: 3.5%; padding-bottom: 9%; gap: 0.3rem; }
   .assistant-orb-actions .assistant-orb-voice--inline { min-width: 38px; min-height: 38px; width: 38px; height: 38px; }
 }
+
+/* ==========================================================================
+   STAN-ANIM-07: layered rig (head, two arms, body) + more visible face.
+   Pure CSS: individual transform properties (rotate / translate / scale) so several animations of different lengths
+   compose on one element without a JS loop and without React re-renders. Limits: arms are rigid pieces (no elbow),
+   so there is no open-palm / hand-to-chin pose; greeting and success use the original sprite frames.
+   ========================================================================== */
+.stan-mascot[data-expressive="true"] .stan-mascot-body { position: relative; animation: none !important; transform: none !important; }
+.sr { position: absolute; inset: 0; opacity: 1; transition: opacity 0.18s ease; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.35)); }
+.sr-all { position: absolute; inset: 0; transform-origin: 50% 98%; }
+.sr-l { position: absolute; inset: 0; background: url("/stan/stan-rig.webp") no-repeat 0 0 / 400% 100%; }
+.sr-body { background-position: 0 0; }
+.sr-arm-l { background-position: 33.3333% 0; transform-origin: 29.8% 55.6%; }
+.sr-arm-r { background-position: 66.6667% 0; transform-origin: 60.5% 55.6%; }
+.sr-head { background-position: 100% 0; transform-origin: 49% 46.5%; }
+/* Greeting + success use the original sprite frames (wave, thumbs-up) instead of the rig. */
+.stan-mascot[data-expressive="true"] .stan-mascot-sprite { position: absolute; inset: 0; opacity: 0; transition: opacity 0.18s ease; animation: none !important; background-position: 0 0; }
+.stan-mascot[data-expressive="true"][data-state="greeting"] .stan-mascot-sprite { opacity: 1; animation: stan-wave 1.4s step-end 3 forwards !important; }
+.stan-mascot[data-expressive="true"][data-state="success"] .stan-mascot-sprite { opacity: 1; animation: stan-cheer 1.2s step-end 1 forwards !important; }
+.stan-mascot[data-expressive="true"][data-state="greeting"] .sr,
+.stan-mascot[data-expressive="true"][data-state="success"] .sr { opacity: 0; }
+.stan-mascot[data-expressive="true"][data-state="success"] .stan-mascot-body { animation: sr-hop 1.2s ease-out 1 !important; }
+.stan-mascot[data-expressive="true"][data-state="listening"] .stan-mascot-sprite { filter: none; }
+
+/* --- body: breathing, sway, weight shift --- */
+.stan-mascot[data-state="idle"] .sr-all { animation: sr-breath 4.6s ease-in-out infinite, sr-sway 9.4s ease-in-out infinite, sr-shift 17s ease-in-out infinite; }
+.stan-mascot[data-state="listening"] .sr-all { animation: sr-breath-lean 4s ease-in-out infinite, sr-sway-lite 8s ease-in-out infinite; translate: 0 0.8%; }
+.stan-mascot[data-state="thinking"] .sr-all { animation: sr-breath 4.2s ease-in-out infinite, sr-sway-think 7s ease-in-out infinite; }
+.stan-mascot[data-state="acting"] .sr-all { animation: sr-breath-lean 2.6s ease-in-out infinite; }
+.stan-mascot[data-state="speaking"] .sr-all { animation: sr-breath 3.2s ease-in-out infinite, sr-sway-talk 5.7s ease-in-out infinite, sr-bob 2.9s ease-in-out infinite; }
+.stan-mascot[data-state="paused"] .sr-all { animation: sr-breath 7s ease-in-out infinite; translate: 0 0.6%; }
+.stan-mascot[data-state="error"] .sr-all { animation: sr-breath 4s ease-in-out infinite, sr-confused-body 3.4s ease-in-out infinite; }
+
+/* --- head: tilts, nods --- */
+.stan-mascot[data-state="idle"] .sr-head { animation: sr-tilt 14s ease-in-out infinite, sr-nod-idle 4.6s ease-in-out infinite; }
+.stan-mascot[data-state="listening"] .sr-head { animation: sr-listen-tilt 6s ease-in-out infinite, sr-nod 4.6s ease-in-out infinite; }
+.stan-mascot[data-state="thinking"] .sr-head { animation: sr-think-tilt 4.4s ease-in-out infinite; translate: -0.6% -0.4%; }
+.stan-mascot[data-state="acting"] .sr-head { animation: sr-nod-fast 1s ease-in-out infinite; rotate: -2deg; }
+.stan-mascot[data-state="speaking"] .sr-head { animation: sr-talk-tilt 4.1s ease-in-out infinite, sr-talk-nod 1.9s ease-in-out infinite; }
+.stan-mascot[data-state="paused"] .sr-head { rotate: 2.5deg; translate: 0 1%; }
+.stan-mascot[data-state="error"] .sr-head { animation: sr-puzzle-head 3.4s ease-in-out infinite; }
+
+/* --- arms (rigid, about the shoulder): left = viewer's left. Positive rotate swings the left arm out, the right arm in. --- */
+.stan-mascot[data-state="idle"] .sr-arm-l { animation: sr-arm-idle-l 6.3s ease-in-out infinite; }
+.stan-mascot[data-state="idle"] .sr-arm-r { animation: sr-arm-idle-r 7.7s ease-in-out infinite; }
+.stan-mascot[data-state="listening"] .sr-arm-l { rotate: 1deg; }
+.stan-mascot[data-state="listening"] .sr-arm-r { rotate: -1deg; }
+.stan-mascot[data-state="thinking"] .sr-arm-r { animation: sr-fidget 3.1s ease-in-out infinite; }
+.stan-mascot[data-state="acting"] .sr-arm-l { animation: sr-fidget-l 0.9s ease-in-out infinite; }
+.stan-mascot[data-state="acting"] .sr-arm-r { animation: sr-fidget 1.1s ease-in-out infinite; }
+.stan-mascot[data-state="speaking"] .sr-arm-l { animation: sr-gest-l 5.3s ease-in-out infinite; }
+.stan-mascot[data-state="speaking"] .sr-arm-r { animation: sr-gest-r 6.9s ease-in-out -2s infinite; }
+.stan-mascot[data-state="error"] .sr-arm-l { animation: sr-shrug-l 3.4s ease-in-out infinite; }
+.stan-mascot[data-state="error"] .sr-arm-r { animation: sr-shrug-r 3.4s ease-in-out infinite; }
+
+@keyframes sr-breath { 0%, 100% { scale: 1 1; } 50% { scale: 1.004 1.016; } }
+@keyframes sr-breath-lean { 0%, 100% { scale: 1.03 1.03; } 50% { scale: 1.034 1.046; } }
+@keyframes sr-sway { 0%, 100% { rotate: -0.7deg; } 50% { rotate: 0.7deg; } }
+@keyframes sr-sway-lite { 0%, 100% { rotate: -0.3deg; } 50% { rotate: 0.5deg; } }
+@keyframes sr-sway-think { 0%, 100% { rotate: 0.4deg; } 50% { rotate: 1.2deg; } }
+@keyframes sr-sway-talk { 0%, 100% { rotate: -1deg; } 50% { rotate: 1deg; } }
+@keyframes sr-shift { 0%, 22% { translate: -1.2% 0; } 38%, 70% { translate: 1.2% 0; } 86%, 100% { translate: -1.2% 0; } }
+@keyframes sr-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -0.7%; } }
+@keyframes sr-hop { 0% { transform: translateY(0); } 25% { transform: translateY(-4%); } 50% { transform: translateY(0); } 70% { transform: translateY(-2%); } 100% { transform: translateY(0); } }
+@keyframes sr-confused-body { 0%, 100% { rotate: -1deg; } 50% { rotate: -2deg; } }
+@keyframes sr-tilt { 0%, 15% { rotate: 0deg; } 22%, 34% { rotate: -4deg; } 42%, 58% { rotate: 0deg; } 66%, 76% { rotate: 3deg; } 84%, 100% { rotate: 0deg; } }
+@keyframes sr-nod-idle { 0%, 100% { translate: 0 0; } 50% { translate: 0 0.6%; } }
+@keyframes sr-listen-tilt { 0%, 100% { rotate: 3deg; } 50% { rotate: 4.5deg; } }
+@keyframes sr-nod { 0%, 38%, 100% { translate: 0 0; } 44%, 56% { translate: 0 2.4%; } 50%, 62% { translate: 0 0; } }
+@keyframes sr-think-tilt { 0%, 100% { rotate: -5deg; } 50% { rotate: -8deg; } }
+@keyframes sr-nod-fast { 0%, 100% { translate: 0 0; } 50% { translate: 0 0.9%; } }
+@keyframes sr-talk-tilt { 0%, 100% { rotate: -2deg; } 33% { rotate: 2.5deg; } 66% { rotate: -0.5deg; } }
+@keyframes sr-talk-nod { 0%, 100% { translate: 0 0; } 50% { translate: 0 0.9%; } }
+@keyframes sr-puzzle-head { 0%, 12% { rotate: 0deg; } 26%, 62% { rotate: -9deg; } 74%, 100% { rotate: -3deg; } }
+@keyframes sr-arm-idle-l { 0%, 100% { rotate: 0.8deg; } 50% { rotate: -0.8deg; } }
+@keyframes sr-arm-idle-r { 0%, 100% { rotate: -0.8deg; } 50% { rotate: 0.8deg; } }
+@keyframes sr-fidget { 0%, 100% { rotate: -2deg; } 50% { rotate: -6deg; } }
+@keyframes sr-fidget-l { 0%, 100% { rotate: 1deg; } 50% { rotate: 4deg; } }
+@keyframes sr-gest-l { 0%, 12%, 100% { rotate: 0deg; translate: 0 0; } 22%, 34% { rotate: 7deg; translate: 0 -0.6%; } 44%, 60% { rotate: 2deg; translate: 0 0; } 70%, 78% { rotate: 6deg; translate: 0 -0.5%; } 88% { rotate: 0deg; } }
+@keyframes sr-gest-r { 0%, 30%, 100% { rotate: 0deg; translate: 0 0; } 40%, 52% { rotate: -8deg; translate: 0 -0.7%; } 60%, 66% { rotate: -3deg; translate: 0 0; } 76%, 90% { rotate: -6deg; translate: 0 -0.4%; } }
+@keyframes sr-shrug-l { 0%, 8%, 72%, 100% { rotate: 0deg; translate: 0 0; } 20%, 58% { rotate: 7deg; translate: 0 -1.8%; } }
+@keyframes sr-shrug-r { 0%, 8%, 72%, 100% { rotate: 0deg; translate: 0 0; } 20%, 58% { rotate: -7deg; translate: 0 -1.8%; } }
+
+/* --- face: bigger, clearer expressions (all in the head layer, so always aligned) --- */
+.stan-mascot[data-expressive="true"] .sf-eye { filter: drop-shadow(0 0 4px rgba(80, 210, 255, 0.95)); transition: scale 0.25s ease, opacity 0.25s ease; transform: none; animation: sf-blink2 5.2s ease-in-out infinite; }
+.stan-mascot[data-expressive="true"] .sf-eyes { animation: none; transition: translate 0.3s ease; }
+.sf-lid { fill: #05060c; scale: 1 0; transform-box: fill-box; transform-origin: 50% 0; transition: scale 0.25s ease, rotate 0.25s ease; }
+.sf-mouth { transform-box: fill-box; transform-origin: 50% 35%; scale: 1.3; }
+.sf-m { stroke: #12040a; stroke-width: 0.8; }
+
+.stan-mascot[data-expressive="true"][data-state="idle"] .sf-eyes { animation: sf-glance-idle 11s ease-in-out infinite; }
+.stan-mascot[data-expressive="true"][data-state="listening"] .sf-eye { scale: 1.18; animation: sf-blink2 7s ease-in-out infinite; filter: drop-shadow(0 0 6px rgba(110, 225, 255, 1)); }
+.stan-mascot[data-expressive="true"][data-state="listening"] .sf-eyes { animation: sf-glance-listen 5.5s ease-in-out infinite; }
+.stan-mascot[data-expressive="true"][data-state="thinking"] .sf-eye,
+.stan-mascot[data-expressive="true"][data-state="acting"] .sf-eye { scale: 1 0.82; transform: none; animation: sf-blink2 6s ease-in-out infinite; }
+.stan-mascot[data-expressive="true"][data-state="thinking"] .sf-eyes,
+.stan-mascot[data-expressive="true"][data-state="acting"] .sf-eyes { animation: sf-glance-think 3.8s ease-in-out infinite; }
+.stan-mascot[data-expressive="true"][data-state="thinking"] .sf-lid-l { scale: 1 0.3; rotate: 9deg; }
+.stan-mascot[data-expressive="true"][data-state="thinking"] .sf-lid-r { scale: 1 0.18; rotate: -5deg; }
+.stan-mascot[data-expressive="true"][data-state="acting"] .sf-lid { scale: 1 0.3; }
+.stan-mascot[data-expressive="true"][data-state="speaking"] .sf-eye { animation: sf-blink2 4.2s ease-in-out infinite; }
+.stan-mascot[data-expressive="true"][data-state="speaking"] .sf-eyes { animation: sf-glance-talk 6.3s ease-in-out infinite; }
+.stan-mascot[data-expressive="true"][data-state="speaking"] .sf-lid { animation: sf-squint 6.3s ease-in-out infinite; }
+.stan-mascot[data-expressive="true"][data-state="paused"] .sf-eye { transform: none; scale: 1 0.16; opacity: 0.6; animation: none; }
+.stan-mascot[data-expressive="true"][data-state="error"] .sf-eye-l { scale: 1.12; animation: none; }
+.stan-mascot[data-expressive="true"][data-state="error"] .sf-eye-r { scale: 1 0.92; animation: none; }
+.stan-mascot[data-expressive="true"][data-state="error"] .sf-eyes { animation: sf-glance-confused 3.4s ease-in-out infinite; }
+.stan-mascot[data-expressive="true"][data-state="error"] .sf-lid-r { scale: 1 0.26; rotate: -14deg; }
+
+@keyframes sf-blink2 { 0%, 40%, 100% { transform: scaleY(1); } 42%, 44% { transform: scaleY(0.05); } 47%, 90% { transform: scaleY(1); } 92%, 93.5% { transform: scaleY(0.05); } 96% { transform: scaleY(1); } }
+@keyframes sf-glance-idle { 0%, 10%, 38%, 56%, 82%, 100% { translate: 0 0; } 16%, 30% { translate: -5px 0; } 62%, 74% { translate: 5px -1.5px; } }
+@keyframes sf-glance-listen { 0%, 100% { translate: -2px -1px; } 50% { translate: 2px -1px; } }
+@keyframes sf-glance-think { 0%, 100% { translate: -6px -6px; } 50% { translate: 6px -5px; } }
+@keyframes sf-glance-talk { 0%, 20%, 50%, 100% { translate: 0 0; } 28%, 40% { translate: -3px 0; } 60%, 72% { translate: 3px 1px; } }
+@keyframes sf-glance-confused { 0%, 100% { translate: 4px -3px; } 50% { translate: -4px -5px; } }
+@keyframes sf-squint { 0%, 58%, 100% { scale: 1 0; } 64%, 72% { scale: 1 0.34; } 78% { scale: 1 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .sr-all, .sr-head, .sr-arm, .stan-mascot-body, .sf-eye, .sf-eyes, .sf-lid { animation: none !important; }
+  .stan-mascot[data-state="listening"] .sr-all { scale: 1.03 1.03; }
+  .stan-mascot[data-state="listening"] .sr-head { rotate: 3deg; }
+  .stan-mascot[data-state="thinking"] .sr-head { rotate: -6deg; }
+  .stan-mascot[data-state="speaking"] .sr-head { rotate: -1deg; }
+  .stan-mascot[data-state="error"] .sr-head { rotate: -8deg; }
+  .stan-mascot[data-state="error"] .sr-arm-l { rotate: 7deg; translate: 0 -1.8%; }
+  .stan-mascot[data-state="error"] .sr-arm-r { rotate: -7deg; translate: 0 -1.8%; }
+  .sr, .stan-mascot[data-expressive="true"] .stan-mascot-sprite { transition: none; }
+}
+.stan-mascot[data-expressive="true"][data-state="listening"] .stan-mascot-sprite { animation: none !important; }
+/* The "?" of the confused pose scales with Stan (it was a fixed 0.95rem, lost next to the larger character). */
+.stan-mascot[data-expressive="true"] .stan-mascot-q { font-size: calc(var(--stan-h, 120px) * 0.2); top: 4%; left: -2%; right: auto; text-shadow: 0 0 10px rgba(255, 210, 122, 0.55); }

@@ -3,12 +3,13 @@
 import { useState, useEffect, useRef, useTransition } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { createPortal } from "react-dom";
-import { X, Mic, StopCircle, CheckCircle2 } from "lucide-react";
+import { X, Mic, StopCircle, CheckCircle2, Volume2, VolumeX, RotateCcw } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { toISODate, addDays } from "@/lib/supabase/db";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import type { TranslationKey } from "@/lib/i18n/en";
 import StanMascot, { type StanState } from "@/components/StanMascot";
+import { useStanVoice } from "@/lib/assistant/voice";
 import { resolveNavigation, type NavTab, type NavOption, type NavResult } from "@/lib/assistant/navigation";
 
 type ToolCall = { name: string; input: Record<string, any> };
@@ -55,6 +56,12 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
   const [listening, setListening] = useState(false);
   const [voiceSupported, setVoiceSupported] = useState(false);
   const recognitionRef = useRef<any>(null);
+  const listeningRef = useRef(false);
+  listeningRef.current = listening;
+  // Spoken replies (browser Speech Synthesis only: no AI request, no credits). Never speaks while the mic is listening.
+  const voice = useStanVoice(language, () => listeningRef.current);
+  const { announce: announceVoice } = voice;
+  const introSpoken = useRef(false);
 
   useEffect(() => {
     setMounted(true);
@@ -79,6 +86,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
   }, []);
 
   function toggleListening() {
+    if (voice.speaking) return; // the microphone stays off while Stan is talking
     if (listening) {
       recognitionRef.current?.stop?.();
       return;
@@ -128,6 +136,20 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     if (!res.ok) throw new Error(data.message ?? t("assistant.somethingWentWrong"));
     return data;
   }
+
+  // Intro: when voice is on, Stan introduces himself with the same words shown on screen.
+  useEffect(() => {
+    if (!showIntro || introSpoken.current) return;
+    introSpoken.current = true;
+    announceVoice([t("assistant.introHello"), t("assistant.introName"), t("assistant.introRole"), t("assistant.introTagline")].join(" "));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showIntro]);
+
+  // Speak each new response (answers, confirmations, navigation confirmations) from the text already on screen.
+  useEffect(() => {
+    if (lastResponse?.message) announceVoice(lastResponse.message);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastResponse]);
 
   // Shows the confirmation once the route change has finished rendering.
   useEffect(() => {
@@ -269,7 +291,9 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
         ? "finished"
         : "idle";
   const mascotState: StanState = showIntro
-    ? "greeting"
+    ? voice.speaking
+      ? "speaking"
+      : "greeting"
     : orbState === "thinking"
       ? "thinking"
       : orbState === "acting"
@@ -278,7 +302,9 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
           ? "error"
           : listening
             ? "listening"
-            : orbState === "finished" && lastResponse?.actionTaken
+            : voice.speaking
+              ? "speaking"
+              : orbState === "finished" && lastResponse?.actionTaken
               ? "success"
               : "idle";
   const statusText =
@@ -295,6 +321,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
                 ? t("assistant.needsConfirm")
                 : t("assistant.reply")
             : t("assistant.ready");
+  const shownStatus = voice.speaking && !busy && orbState !== "error" ? t("assistant.speaking") : statusText;
 
   // Esc dismisses, but never mid-request. (Never closes by itself after an action.)
   useEffect(() => {
@@ -315,6 +342,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
       <div
         className="assistant-orb"
         data-state={orbState}
+        data-speaking={voice.speaking}
         role="dialog"
         aria-modal="true"
         aria-label={t("assistant.title")}
@@ -337,9 +365,36 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
             <X size={15} />
           </button>
 
+
           {showIntro ? (
             <div className="assistant-orb-intro">
-              <StanMascot state="greeting" height={96} />
+              {voice.supported && (
+                <>
+                <button
+                  type="button"
+                  onClick={() => voice.setEnabled(!voice.enabled)}
+                  aria-label={voice.enabled ? t("assistant.voice.turnOff") : t("assistant.voice.turnOn")}
+                  title={voice.enabled ? t("assistant.voice.turnOff") : t("assistant.voice.turnOn")}
+                  aria-pressed={voice.enabled}
+                  data-testid="stan-voice-toggle"
+                  className="assistant-orb-voice"
+                >
+                  {voice.enabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
+                </button>
+                <button
+                  type="button"
+                  onClick={voice.replay}
+                  disabled={!voice.hasLatest || listening}
+                  aria-label={t("assistant.voice.replay")}
+                  title={t("assistant.voice.replay")}
+                  data-testid="stan-voice-replay"
+                  className="assistant-orb-voice assistant-orb-voice--replay"
+                >
+                  <RotateCcw size={14} />
+                </button>
+                </>
+              )}
+              <StanMascot state={voice.speaking ? "speaking" : "greeting"} height={96} />
               <p className="assistant-orb-intro-hello">{t("assistant.introHello")}</p>
               <h2 className="assistant-orb-intro-name">{t("assistant.introName")}</h2>
               <p className="assistant-orb-intro-role">{t("assistant.introRole")}</p>
@@ -357,7 +412,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
               <p className="assistant-orb-subtitle">{t("assistant.subtitle")}</p>
             </div>
             <p className="assistant-orb-status" role="status" aria-live="polite">
-              {statusText}
+              {shownStatus}
             </p>
           </div>
 
@@ -381,7 +436,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
               <button
                 type="button"
                 onClick={toggleListening}
-                disabled={busy}
+                disabled={busy || voice.speaking}
                 title={listening ? t("assistant.stopListening") : t("assistant.speakInstead")}
                 aria-label={listening ? t("assistant.stopListening") : t("assistant.speakInstead")}
                 className="assistant-orb-mic"
@@ -392,9 +447,37 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
             )}
           </div>
 
-          <button onClick={handleSend} disabled={busy || !input.trim()} className="assistant-orb-send">
-            {busy ? t("assistant.thinking") : t("assistant.send")}
-          </button>
+          <div className="assistant-orb-actions">
+            {voice.supported && (
+                <button
+                  type="button"
+                  onClick={() => voice.setEnabled(!voice.enabled)}
+                  aria-label={voice.enabled ? t("assistant.voice.turnOff") : t("assistant.voice.turnOn")}
+                  title={voice.enabled ? t("assistant.voice.turnOff") : t("assistant.voice.turnOn")}
+                  aria-pressed={voice.enabled}
+                  data-testid="stan-voice-toggle"
+                  className="assistant-orb-voice assistant-orb-voice--inline"
+                >
+                  {voice.enabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
+                </button>
+            )}
+            <button onClick={handleSend} disabled={busy || !input.trim()} className="assistant-orb-send">
+              {busy ? t("assistant.thinking") : t("assistant.send")}
+            </button>
+            {voice.supported && (
+                <button
+                  type="button"
+                  onClick={voice.replay}
+                  disabled={!voice.hasLatest || listening}
+                  aria-label={t("assistant.voice.replay")}
+                  title={t("assistant.voice.replay")}
+                  data-testid="stan-voice-replay"
+                  className="assistant-orb-voice assistant-orb-voice--inline assistant-orb-voice--replay"
+                >
+                  <RotateCcw size={14} />
+                </button>
+            )}
+          </div>
 
           <div className="assistant-orb-output" aria-live="polite">
             {error && <div className="assistant-orb-msg assistant-orb-msg--error">{error}</div>}

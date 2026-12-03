@@ -82,15 +82,18 @@ async function executeAction(supabase: SupabaseClient, userId: string, todayISO:
       all: toolUse.input.all === true,
     });
     const list = (xs: string[]) => xs.map((x) => `"${x}"`).join(", ");
+    // An ambiguous name is a question for the user, not a guess: nothing is changed for it.
+    const askWhich = result.ambiguous
+      .map((a) => `"${a.name}" matches ${a.options.map((o) => `"${o}"`).join(" and ")} -- which one?`)
+      .join(" ");
     if (result.changed.length === 0) {
-      return result.unmatched.length
-        ? `I couldn't find ${list(result.unmatched)} on "${result.title}"'s checklist.`
-        : `Nothing to change on "${result.title}"'s checklist.`;
+      const notFound = result.unmatched.length ? `I couldn't find ${list(result.unmatched)} on "${result.title}"'s checklist. ` : "";
+      return `${notFound}${askWhich}`.trim() || `Nothing to change on "${result.title}"'s checklist.`;
     }
     const verb = { check: "Checked off", missing: "Marked missing", uncheck: "Unchecked", remove: "Removed", add: "Added" }[result.action as "check" | "missing" | "uncheck" | "remove" | "add"];
     const prep = result.action === "add" ? "to" : result.action === "remove" ? "from" : "on";
     const miss = result.unmatched.length ? ` Couldn't find ${list(result.unmatched)}.` : "";
-    return `${verb} ${list(result.changed)} ${prep} "${result.title}".${miss}`;
+    return `${verb} ${list(result.changed)} ${prep} "${result.title}".${miss}${askWhich ? ` ${askWhich}` : ""}`;
   }
   if (toolUse.name === "remove_goal") {
     const result = await removeGoalAction(supabase, userId, toolUse.input.goal_id);
@@ -145,6 +148,8 @@ export async function POST(req: NextRequest) {
     todayISO?: string;
     tomorrowISO?: string;
     confirmedAction?: ToolCall;
+    // The previous exchange, sent only when the assistant's last reply was a question, so a short answer ("the cottage one") has context.
+    history?: { user?: unknown; assistant?: unknown };
   };
   try {
     body = await req.json();
@@ -228,6 +233,10 @@ export async function POST(req: NextRequest) {
     withChecklists(supabase, (tomorrowGoalsRes.data ?? []) as GoalContext[]),
   ]);
 
+  const clip = (v: unknown) => (typeof v === "string" ? v.replace(/s+/g, " ").trim().slice(0, 600) : "");
+  const prevUser = clip(body.history?.user);
+  const prevAssistant = clip(body.history?.assistant);
+
   const systemPrompt = [
     `Today's date is ${todayISO}. Tomorrow is ${tomorrowISO}.`,
     `Today's goals: ${todayGoals.length === 0 ? "(none)" : JSON.stringify(todayGoals)}`,
@@ -238,6 +247,10 @@ export async function POST(req: NextRequest) {
     `Use remove_goal only when the user explicitly asks to remove/delete/get rid of a goal entirely. Use move_goal_to_backlog when they say they're not sure they'll get to it, want to postpone deciding, or want to unschedule it without deleting it.`,
     `When the request includes a list of things (shopping, packing, steps) alongside a task, keep the goal title short and pass the list as checklist_items — never cram the list into the title. A checklist needs a day, so if none is given use today, not the Backlog.`,
     `Goals may include a "checklist". Each checklist item has a status: pending, completed or missing. To check off, mark missing (couldn't find it / out of stock), uncheck, remove or add items on an existing goal, call edit_checklist with that goal's id and the item names; to finish the whole goal use update_goal_status instead.`,
+    `If a request is ambiguous (several goals or checklist items could match), don't guess: ask one short question that names the options, e.g. 'Do you mean "Cottage Cheese" or "Fat free Cheese"?'.`,
+    ...(prevUser && prevAssistant
+      ? [`Earlier the user asked: "${prevUser}" and you replied: "${prevAssistant}". Their new message is most likely the answer to that question: combine the two and act on the original request.`]
+      : []),
     `Keep any plain-text reply short — one or two sentences.`,
   ].join("\n");
 

@@ -103,10 +103,16 @@ describe("matchChecklistItems", () => {
   it("prefers an exact match over a partial one", () => {
     expect(matchChecklistItems(rows, ["milk"]).rows.map((r) => r.id)).toEqual(["a"]);
   });
+  it("reports the candidates when a partial name is ambiguous", () => {
+    const m = matchChecklistItems([{ id: "a", text: "Cottage Cheese" }, { id: "b", text: "Fat free Cheese" }], ["cheese"]);
+    expect(m.ambiguous).toEqual([{ name: "cheese", options: ["Cottage Cheese", "Fat free Cheese"] }]);
+    expect(m.unmatched).toEqual([]);
+  });
   it("won't guess when a partial name matches several items", () => {
     const m = matchChecklistItems([{ id: "a", text: "Whole milk", is_checked: false }, { id: "b", text: "Almond milk", is_checked: false }], ["milk"]);
     expect(m.rows).toEqual([]);
-    expect(m.unmatched).toEqual(["milk"]);
+    expect(m.unmatched).toEqual([]);
+    expect(m.ambiguous[0].name).toBe("milk");
   });
 });
 

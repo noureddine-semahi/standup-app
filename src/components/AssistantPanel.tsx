@@ -27,6 +27,8 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
   const { t } = useLanguage();
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  // The last exchange, kept only while the assistant is waiting on an answer from the user.
+  const [pendingQuestion, setPendingQuestion] = useState<{ user: string; assistant: string } | null>(null);
   const [lastResponse, setLastResponse] = useState<AssistantResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
@@ -111,9 +113,11 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     setLastResponse(null);
 
     try {
-      const data = await postToAssistant({ message });
+      const data = await postToAssistant({ message, ...(pendingQuestion ? { history: pendingQuestion } : {}) });
       setLastResponse(data);
       setInput("");
+      // A reply with no action and no confirm step is a question or a refusal: keep it as context for the next message.
+      setPendingQuestion(data.actionTaken || data.requiresConfirmation ? null : { user: message, assistant: data.message });
       if (data.actionTaken) onActionTaken();
     } catch (e: any) {
       setError(e?.message ?? t("assistant.somethingWentWrong"));

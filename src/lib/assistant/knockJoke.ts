@@ -4,7 +4,7 @@
 export const KNOCK_LINES = {
   opener: "Knock, knock!!",
   whoThere: "Stan Ding.",
-  punchlines: ["Ding emmak!!", "Ding bavak!!"] as const,
+  punchlines: ["Ding Gemmak!!", "Ding bavak!!"] as const,
 } as const;
 
 /** How long the joke waits for the user's next line before it is forgotten. */

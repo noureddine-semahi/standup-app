@@ -160,7 +160,7 @@ describe("Knock, knock by voice (EGG-01B)", () => {
     await stanFinishes();
     live().say("King who");
     await advance(1800);
-    expect(spoken[spoken.length - 1].text).toMatch(/Ding emmak/);
+    expect(spoken[spoken.length - 1].text).toMatch(/Ding Gemmak/);
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(getSession).not.toHaveBeenCalled();
   });

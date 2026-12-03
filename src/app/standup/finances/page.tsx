@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { Wallet, Receipt, CreditCard, RefreshCw, PiggyBank, Calculator as CalculatorIcon } from "lucide-react";
 import CalculatorTool from "@/components/tools/CalculatorTool";
 import SalaryCalculatorTool from "@/components/tools/SalaryCalculatorTool";
@@ -48,6 +48,18 @@ export default function FinancesPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (tab) setActiveTabState(tab);
     if (params.get("calc") === "salary") setCalc("salary");
+  }, []);
+  // The Assistant can ask an already-open Finances page to switch tab (?tab= is only read on first load).
+  useEffect(() => {
+    function onTab(e: Event) {
+      const d = (e as CustomEvent<{ page?: string; tab?: string; calc?: string }>).detail;
+      if (d?.page !== "/standup/finances" || !(TAB_KEYS as string[]).includes(d.tab ?? "")) return;
+      setActiveTabState(d.tab as FinancesTab);
+      writeFinancesTab(d.tab as string);
+      if (d.tab === "calculators") setCalc(d.calc === "salary" ? "salary" : "standard");
+    }
+    window.addEventListener("standup:tab", onTab);
+    return () => window.removeEventListener("standup:tab", onTab);
   }, []);
   const setActiveTab = (next: FinancesTab) => {
     setActiveTabState(next);

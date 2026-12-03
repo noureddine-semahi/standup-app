@@ -1,11 +1,15 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useTransition } from "react";
+import { useRouter, usePathname } from "next/navigation";
 import { createPortal } from "react-dom";
-import { Bot, X, Mic, StopCircle, CheckCircle2 } from "lucide-react";
+import { X, Mic, StopCircle, CheckCircle2 } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { toISODate, addDays } from "@/lib/supabase/db";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
+import type { TranslationKey } from "@/lib/i18n/en";
+import StanMascot, { type StanState } from "@/components/StanMascot";
+import { resolveNavigation, type NavTab, type NavOption, type NavResult } from "@/lib/assistant/navigation";
 
 type ToolCall = { name: string; input: Record<string, any> };
 
@@ -15,6 +19,7 @@ type AssistantResponse = {
   remaining?: number;
   requiresConfirmation?: boolean;
   confirmAction?: ToolCall;
+  navOptions?: NavOption[]; // "which one?" choices for an ambiguous navigation request
 };
 
 type AssistantPanelProps = {
@@ -22,22 +27,42 @@ type AssistantPanelProps = {
   onActionTaken: () => void;
 };
 
-/** Dashboard quick-access assistant — add a goal or act on an existing one via a short plain-language request. Free tier, capped monthly (see src/lib/assistant/usage.ts); single-turn per submission, not a persistent chat thread. */
+/** Which real request is in flight: a message to the model ("thinking"), or the confirmed delete that is applied directly ("acting"). */
+type SendingKind = "message" | "confirm";
+
+// Remembered per device: the introduction shows only the first time the Assistant is opened.
+const INTRO_SEEN_KEY = "standup.assistant.introSeen";
+
+/** Quick-access assistant — add a goal or act on an existing one via a short plain-language request. Free tier, capped monthly (see src/lib/assistant/usage.ts); single-turn per submission, not a persistent chat thread. Shown as a circular pop-up whose outer colour ring rotates while a request is genuinely in flight (see .assistant-orb in globals.css). */
 export default function AssistantPanel({ onClose, onActionTaken }: AssistantPanelProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [sendingKind, setSendingKind] = useState<SendingKind | null>(null);
+  const router = useRouter();
+  const pathname = usePathname();
+  // A navigation is "in flight" until Next has actually rendered the destination (useTransition), so the
+  // ring reflects real work, not a timer. `navigating` holds the confirmation to show once it lands.
+  const [navPending, startNav] = useTransition();
+  const [navigating, setNavigating] = useState<string | null>(null);
+  const busy = sending || navPending || navigating !== null;
   // The last exchange, kept only while the assistant is waiting on an answer from the user.
   const [pendingQuestion, setPendingQuestion] = useState<{ user: string; assistant: string } | null>(null);
   const [lastResponse, setLastResponse] = useState<AssistantResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
+  const [showIntro, setShowIntro] = useState(false);
   const [listening, setListening] = useState(false);
   const [voiceSupported, setVoiceSupported] = useState(false);
   const recognitionRef = useRef<any>(null);
 
   useEffect(() => {
     setMounted(true);
+    try {
+      if (!window.localStorage.getItem(INTRO_SEEN_KEY)) setShowIntro(true);
+    } catch {
+      // storage unavailable (private mode): just skip the intro
+    }
     document.body.style.overflow = "hidden";
 
     // Browser-native speech-to-text — Chrome (desktop and Android) supports
@@ -104,11 +129,79 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     return data;
   }
 
+  // Shows the confirmation once the route change has finished rendering.
+  useEffect(() => {
+    if (navigating !== null && !navPending) {
+      setLastResponse({ message: navigating });
+      setNavigating(null);
+    }
+  }, [navigating, navPending]);
+
+  const navName = (names: TranslationKey[]) => names.map((k) => t(k)).join(" › ");
+
+  function goTo(path: string, tab: NavTab | undefined, message: string) {
+    setError(null);
+    setLastResponse(null);
+    setPendingQuestion(null);
+    setInput("");
+    setNavigating(message);
+    startNav(() => {
+      router.push(path);
+    });
+    // Tools / Community only read ?tab= when they first load; tell an already-open one to switch tab.
+    if (tab && tab.page === pathname) window.dispatchEvent(new CustomEvent("standup:tab", { detail: tab }));
+  }
+
+  function handleNavigation(nav: Exclude<NavResult, { kind: "none" }>) {
+    setInput("");
+    setError(null);
+    setPendingQuestion(null);
+    if (nav.kind === "back") {
+      if (typeof window !== "undefined" && window.history.length <= 1) {
+        setLastResponse({ message: t("assistant.nav.noHistory") });
+        return;
+      }
+      setLastResponse(null);
+      setNavigating(t("assistant.nav.back"));
+      startNav(() => {
+        router.back();
+      });
+      return;
+    }
+    if (nav.kind === "unknown") {
+      setLastResponse({ message: t("assistant.nav.unknown") });
+      return;
+    }
+    if (nav.kind === "ambiguous") {
+      setLastResponse({ message: t("assistant.nav.which"), navOptions: nav.options });
+      return;
+    }
+    let message: string;
+    if (nav.dateISO && nav.names.length === 0) {
+      const date = new Intl.DateTimeFormat(language, { weekday: "long", month: "short", day: "numeric" }).format(new Date(`${nav.dateISO}T00:00:00`));
+      message = t("assistant.nav.openedDate", { date });
+    } else if (nav.note === "teamGoals") {
+      message = t("assistant.nav.teamGoals");
+    } else {
+      message = t("assistant.nav.opened", { name: navName(nav.names) });
+    }
+    goTo(nav.path, nav.tab, message);
+  }
+
   async function handleSend() {
     const message = input.trim();
-    if (!message || sending) return;
+    if (!message || busy) return;
+
+    // Plain navigation ("open my notes", "go back", "show Friday") is resolved right here: no AI request,
+    // so it costs no usage. Anything else falls through to the Assistant as before.
+    const nav = resolveNavigation(message, toISODate(new Date()));
+    if (nav.kind !== "none") {
+      handleNavigation(nav);
+      return;
+    }
 
     setSending(true);
+    setSendingKind("message");
     setError(null);
     setLastResponse(null);
 
@@ -123,6 +216,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
       setError(e?.message ?? t("assistant.somethingWentWrong"));
     } finally {
       setSending(false);
+      setSendingKind(null);
     }
   }
 
@@ -134,6 +228,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     if (!lastResponse?.confirmAction || sending) return;
 
     setSending(true);
+    setSendingKind("confirm");
     setError(null);
 
     try {
@@ -144,6 +239,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
       setError(e?.message ?? t("assistant.somethingWentWrong"));
     } finally {
       setSending(false);
+      setSendingKind(null);
     }
   }
 
@@ -151,136 +247,204 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     setLastResponse(null);
   }
 
+  // Ring/status state comes straight from the real request lifecycle -- no timers, no invented stages.
+  function dismissIntro() {
+    try {
+      window.localStorage.setItem(INTRO_SEEN_KEY, "1");
+    } catch {
+      // ignore
+    }
+    setShowIntro(false);
+  }
+
+  const orbState: "intro" | "idle" | "thinking" | "acting" | "finished" | "error" = showIntro
+    ? "intro"
+    : busy
+    ? sendingKind === "confirm"
+      ? "acting"
+      : "thinking"
+    : error
+      ? "error"
+      : lastResponse
+        ? "finished"
+        : "idle";
+  const mascotState: StanState = showIntro
+    ? "greeting"
+    : orbState === "thinking"
+      ? "thinking"
+      : orbState === "acting"
+        ? "acting"
+        : orbState === "error"
+          ? "error"
+          : listening
+            ? "listening"
+            : orbState === "finished" && lastResponse?.actionTaken
+              ? "success"
+              : "idle";
+  const statusText =
+    orbState === "thinking"
+      ? t("assistant.thinking")
+      : orbState === "acting"
+        ? t("assistant.takingAction")
+        : orbState === "error"
+          ? t("assistant.somethingWentWrong")
+          : orbState === "finished"
+            ? lastResponse?.actionTaken
+              ? t("assistant.actionCompleted")
+              : lastResponse?.requiresConfirmation
+                ? t("assistant.needsConfirm")
+                : t("assistant.reply")
+            : t("assistant.ready");
+
+  // Esc dismisses, but never mid-request. (Never closes by itself after an action.)
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape" && !busy) onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, onClose]);
+
   const modalContent = (
     <div
-      className="fixed inset-0 flex items-center justify-center p-4"
-      style={{
-        position: "fixed",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        zIndex: 9999,
-        background: "rgba(0, 0, 0, 0.85)",
-        backdropFilter: "blur(8px)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-      }}
+      className="assistant-orb-backdrop"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !sending) onClose();
+        if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
       <div
-        className="card"
-        style={{ maxWidth: "480px", width: "100%", position: "relative", zIndex: 10000 }}
+        className="assistant-orb"
+        data-state={orbState}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("assistant.title")}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-4 mb-1">
-          <h2 className="flex items-center gap-2 text-xl font-bold">
-            <Bot size={20} className="text-white/70" />
-            {t("assistant.title")}
-          </h2>
+        {/* Only these two rotate; the face and everything in it stay still. */}
+        <div className="assistant-orb-glow" aria-hidden="true" />
+        <div className="assistant-orb-ring" aria-hidden="true" />
+        <div className="assistant-orb-sweep" aria-hidden="true" />
+
+        <div className="assistant-orb-face">
           <button
+            type="button"
             onClick={onClose}
-            className="text-white/50 hover:text-white/80 leading-none"
-            style={{
-              background: "rgba(var(--tint-rgb),0.1)",
-              width: "32px",
-              height: "32px",
-              borderRadius: "50%",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
+            disabled={busy}
+            aria-label={t("assistant.close")}
+            title={t("assistant.close")}
+            className="assistant-orb-close"
           >
-            <X size={16} />
+            <X size={15} />
           </button>
-        </div>
-        <p className="text-sm text-white/70 mb-4">
-          {t("assistant.intro")}
-        </p>
 
-        <div className="relative">
-          <textarea
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                handleSend();
-              }
-            }}
-            disabled={sending}
-            placeholder={listening ? t("assistant.listeningPlaceholder") : t("assistant.inputPlaceholder")}
-            autoFocus
-            rows={2}
-            className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 pr-12 text-white placeholder:text-white/40 outline-none focus:border-white/25 disabled:opacity-50 resize-none"
-          />
-          {voiceSupported && (
-            <button
-              type="button"
-              onClick={toggleListening}
-              disabled={sending}
-              title={listening ? t("assistant.stopListening") : t("assistant.speakInstead")}
-              className="absolute top-2 right-2 flex items-center justify-center disabled:opacity-50"
-              style={{
-                width: "32px",
-                height: "32px",
-                borderRadius: "9999px",
-                background: listening ? "var(--status-blocked-bg-active)" : "rgba(var(--tint-rgb),0.08)",
-                border: listening ? "1px solid var(--status-blocked-border-active)" : "1px solid rgba(var(--tint-rgb),0.15)",
-                color: listening ? "var(--status-blocked)" : "rgba(var(--tint-rgb),0.8)",
-              }}
-            >
-              {listening ? <StopCircle size={16} /> : <Mic size={16} />}
-            </button>
-          )}
-        </div>
-
-        <div className="flex gap-3 mt-3">
-          <button onClick={handleSend} disabled={sending || !input.trim()} className="btn standup-metal-btn standup-metal-btn--accent flex-1">
-            {sending ? t("assistant.thinking") : t("assistant.send")}
-          </button>
-          <button onClick={onClose} disabled={sending} className="btn standup-metal-btn">
-            {t("assistant.close")}
-          </button>
-        </div>
-
-        {error && (
-          <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-            {error}
-          </div>
-        )}
-
-        {lastResponse && !error && lastResponse.requiresConfirmation && (
-          <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3">
-            <div className="text-sm text-red-200">{lastResponse.message}</div>
-            <div className="flex gap-3 mt-3">
-              <button
-                onClick={handleConfirmDelete}
-                disabled={sending}
-                className="btn standup-metal-btn standup-metal-btn--danger flex-1"
-              >
-                {sending ? t("assistant.deleting") : t("assistant.yesDeleteIt")}
-              </button>
-              <button onClick={handleCancelDelete} disabled={sending} className="btn standup-metal-btn">
-                {t("assistant.cancel")}
+          {showIntro ? (
+            <div className="assistant-orb-intro">
+              <StanMascot state="greeting" height={96} />
+              <p className="assistant-orb-intro-hello">{t("assistant.introHello")}</p>
+              <h2 className="assistant-orb-intro-name">{t("assistant.introName")}</h2>
+              <p className="assistant-orb-intro-role">{t("assistant.introRole")}</p>
+              <p className="assistant-orb-intro-tagline">{t("assistant.introTagline")}</p>
+              <button type="button" onClick={dismissIntro} className="assistant-orb-intro-start" autoFocus>
+                {t("assistant.introStart")}
               </button>
             </div>
+          ) : (
+          <>
+          <div className="assistant-orb-head">
+            <StanMascot state={mascotState} height={170} className="stan-orb-mascot" />
+            <div className="assistant-orb-head-text">
+              <h2 className="assistant-orb-title">{t("assistant.title")}</h2>
+              <p className="assistant-orb-subtitle">{t("assistant.subtitle")}</p>
+            </div>
+            <p className="assistant-orb-status" role="status" aria-live="polite">
+              {statusText}
+            </p>
           </div>
-        )}
 
-        {lastResponse && !error && !lastResponse.requiresConfirmation && (
-          <div className="mt-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/90">
-            {lastResponse.actionTaken && <CheckCircle2 className="inline-block text-emerald-400 mr-1 align-text-bottom" size={15} />}
-            {lastResponse.message}
+          <div className="assistant-orb-input">
+            <textarea
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  handleSend();
+                }
+              }}
+              disabled={busy}
+              placeholder={listening ? t("assistant.listeningPlaceholder") : t("assistant.inputPlaceholder")}
+              aria-label={t("assistant.inputPlaceholder")}
+              autoFocus
+              rows={2}
+            />
+            {voiceSupported && (
+              <button
+                type="button"
+                onClick={toggleListening}
+                disabled={busy}
+                title={listening ? t("assistant.stopListening") : t("assistant.speakInstead")}
+                aria-label={listening ? t("assistant.stopListening") : t("assistant.speakInstead")}
+                className="assistant-orb-mic"
+                data-listening={listening}
+              >
+                {listening ? <StopCircle size={15} /> : <Mic size={15} />}
+              </button>
+            )}
           </div>
-        )}
 
-        {typeof lastResponse?.remaining === "number" && (
-          <div className="mt-3 text-xs text-white/40">{t("assistant.remainingActions", { count: lastResponse.remaining })}</div>
-        )}
+          <button onClick={handleSend} disabled={busy || !input.trim()} className="assistant-orb-send">
+            {busy ? t("assistant.thinking") : t("assistant.send")}
+          </button>
+
+          <div className="assistant-orb-output" aria-live="polite">
+            {error && <div className="assistant-orb-msg assistant-orb-msg--error">{error}</div>}
+
+            {lastResponse && !error && lastResponse.requiresConfirmation && (
+              <div className="assistant-orb-msg assistant-orb-msg--confirm">
+                <div>{lastResponse.message}</div>
+                <div className="assistant-orb-confirm-row">
+                  <button onClick={handleConfirmDelete} disabled={busy} className="assistant-orb-danger">
+                    {sending ? t("assistant.deleting") : t("assistant.yesDeleteIt")}
+                  </button>
+                  <button onClick={handleCancelDelete} disabled={busy} className="assistant-orb-secondary">
+                    {t("assistant.cancel")}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {lastResponse && !error && !lastResponse.requiresConfirmation && (
+              <div className="assistant-orb-msg">
+                {lastResponse.actionTaken && <CheckCircle2 className="inline-block text-emerald-400 mr-1 align-text-bottom" size={14} />}
+                {lastResponse.message}
+              </div>
+            )}
+
+            {lastResponse?.navOptions && !error && (
+              <div className="assistant-orb-options">
+                {lastResponse.navOptions.map((o) => (
+                  <button
+                    key={o.path}
+                    type="button"
+                    disabled={busy}
+                    className="assistant-orb-option"
+                    onClick={() =>
+                      goTo(o.path, o.tab, o.note === "teamGoals" ? t("assistant.nav.teamGoals") : t("assistant.nav.opened", { name: navName(o.names) }))
+                    }
+                  >
+                    {navName(o.names)}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {typeof lastResponse?.remaining === "number" && (
+              <div className="assistant-orb-remaining">{t("assistant.remainingActions", { count: lastResponse.remaining })}</div>
+            )}
+          </div>
+          </>
+          )}
+        </div>
       </div>
     </div>
   );

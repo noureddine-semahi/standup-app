@@ -124,6 +124,18 @@ export default function ToolsPage() {
     setActiveTabState(next);
     writeStoredTab(next);
   };
+  // The Assistant can ask an already-open Tools page to switch tab (the ?tab= link is only read on first load).
+  useEffect(() => {
+    function onTab(e: Event) {
+      const d = (e as CustomEvent<{ page?: string; tab?: string }>).detail;
+      if (d?.page === "/standup/tools" && TABS.some((x) => x.key === d.tab)) {
+        setActiveTabState(d.tab as ToolsTab);
+        writeStoredTab(d.tab as ToolsTab);
+      }
+    }
+    window.addEventListener("standup:tab", onTab);
+    return () => window.removeEventListener("standup:tab", onTab);
+  }, []);
   // Fixed-on-scroll for the Tools sub-tab bar -- active at every
   // viewport width, not just mobile (see useFixedSubNav's own comment).
   // activeTab is passed through so the hook can correct scroll position

@@ -6,7 +6,7 @@ type Row = Record<string, any>;
 
 function createFake() {
   const tables: Record<string, Row[]> = {
-    goals: [{ id: "g1", title: "Costco trip" }],
+    goals: [{ id: "g1", title: "Costco trip", status: "in_progress" }],
     goal_checklist_items: [
       { id: "i1", goal_id: "g1", text: "milk x2", is_checked: false, position: 0 },
       { id: "i2", goal_id: "g1", text: "eggs", is_checked: false, position: 1 },
@@ -95,6 +95,32 @@ describe("editChecklistAction", () => {
   });
 });
 
+describe("editChecklistAction: finishing the list", () => {
+  it("reports allDone (and the goal status) once the last item is checked, without completing the goal itself", async () => {
+    const { client, tables } = createFake();
+    const r = await editChecklistAction(client, "u1", { goalId: "g1", action: "check", all: true });
+    expect(r.allDone).toBe(true);
+    expect(r.goalStatus).toBe("in_progress");
+    expect(tables.goals[0].status).toBe("in_progress");
+  });
+
+  it("is not allDone while an item is still open", async () => {
+    const { client } = createFake();
+    const r = await editChecklistAction(client, "u1", { goalId: "g1", action: "check", items: ["milk"] });
+    expect(r.allDone).toBe(false);
+  });
+
+  it("is allDone when removing the only open item leaves everything completed", async () => {
+    const { client, tables } = createFake();
+    tables.goal_checklist_items[0].status = "completed";
+    tables.goal_checklist_items[0].is_checked = true;
+    tables.goal_checklist_items[1].status = "completed";
+    tables.goal_checklist_items[1].is_checked = true;
+    const r = await editChecklistAction(client, "u1", { goalId: "g1", action: "remove", items: ["berries"] });
+    expect(r.allDone).toBe(true);
+  });
+});
+
 describe("matchChecklistItems", () => {
   const rows = [
     { id: "a", text: "Milk", is_checked: false },
@@ -120,6 +146,7 @@ describe("edit_checklist tool schema", () => {
   it("requires goal_id and action, with the four actions", () => {
     const tool = ASSISTANT_TOOLS.find((t) => t.name === "edit_checklist")!;
     expect(tool.input_schema.required).toEqual(["goal_id", "action"]);
+    expect((tool.input_schema.properties as any).complete_goal.type).toBe("boolean");
     expect((tool.input_schema.properties as any).action.enum).toEqual(["check", "missing", "uncheck", "remove", "add"]);
   });
 });

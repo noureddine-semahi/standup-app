@@ -33,6 +33,7 @@ import ThemeToggle from "@/components/ThemeToggle";
 import LanguageToggle from "@/components/LanguageToggle";
 import LogoutSwitch, { LogoutConfirmModal } from "@/components/LogoutSwitch";
 import Avatar from "@/components/Avatar";
+import StanHeaderButton from "@/components/StanHeaderButton";
 import { MoreHorizontal, Bell, LayoutDashboard, Users, CheckCircle2, Sun, Calendar, Wrench, TrendingUp, Info, HelpCircle, Mail, Wallet } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import type { TranslationKey } from "@/lib/i18n/en";
@@ -1329,7 +1330,13 @@ export default function Header() {
             two are mutually exclusive by construction (each gated on
             opposite sides of the same `user` check), never both
             present at once. */}
-        {headerDateTime()}
+        {/* Center capsule: the clock and Stan Ding as two equal inner capsules inside one shared outer capsule. */}
+        {user && (
+          <div className="header-center-capsule">
+            {headerDateTime()}
+            <StanHeaderButton />
+          </div>
+        )}
 
         {/* Hamburger + Bell + (logged-out only) More + Profile grouped
             together at the very end of the row — explicit user call. A

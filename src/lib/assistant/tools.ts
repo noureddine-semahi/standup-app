@@ -78,10 +78,61 @@ export const ASSISTANT_TOOLS = [
         goal_id: { type: "string", description: "The id of the goal, from the provided goal list." },
         action: { type: "string", enum: ["check", "missing", "uncheck", "remove", "add"], description: "What to do with the items: check = done, missing = couldn't get it, uncheck = back to pending." },
         items: { type: "array", items: { type: "string" }, description: "Item texts to act on (for 'add', the new items). For check/missing/uncheck/remove, pass each name EXACTLY as the user said it -- one entry per thing they named. Never expand one name into several items yourself: if they said 'cheese', pass ['cheese'] even if the checklist has two cheeses (the app will ask which one they mean)." },
+        complete_goal: { type: "boolean", description: "Also mark the whole goal completed -- only when the user asked to finish/complete/close the task as well as its items (e.g. 'check everything and mark it done')." },
         all: { type: "boolean", description: "Apply to every item in the checklist (only with check, uncheck or remove, and no items)." },
       },
       required: ["goal_id", "action"],
     },
+  },
+  {
+    name: "edit_goal",
+    description:
+      "Edit an existing goal's details: rename it, change its priority (1 is highest, 5 lowest; only one P1 per day), set or clear its time of day, mark it all-day, or set/clear its link. Pass only the fields to change.",
+    input_schema: {
+      type: "object",
+      properties: {
+        goal_id: { type: "string", description: "The id of the goal, from the provided goal list." },
+        title: { type: "string", description: "The new title." },
+        priority: { type: "number", description: "New priority, 1 to 5." },
+        time_of_day: { type: "string", description: "24-hour HH:MM (e.g. 14:30). Empty string clears the time." },
+        all_day: { type: "boolean", description: "True to make the goal all-day (clears its time)." },
+        link_url: { type: "string", description: "A URL to attach. Empty string removes the link." },
+      },
+      required: ["goal_id"],
+    },
+  },
+  {
+    name: "add_goal_note",
+    description: "Add a note to an existing goal's 'Actions & notes'.",
+    input_schema: {
+      type: "object",
+      properties: {
+        goal_id: { type: "string", description: "The id of the goal, from the provided goal list." },
+        note: { type: "string", description: "The note text." },
+      },
+      required: ["goal_id", "note"],
+    },
+  },
+  {
+    name: "close_day",
+    description:
+      "Finish/close today (the 'Slide to Finish Today' action). Every task must already have a status and none can be in progress -- if not, the app says what's missing; don't try to fix that by guessing statuses.",
+    input_schema: { type: "object", properties: {}, required: [] },
+  },
+  {
+    name: "reopen_day",
+    description: "Reopen today after it was closed (the 'Slide to Reopen Today' action).",
+    input_schema: { type: "object", properties: {}, required: [] },
+  },
+  {
+    name: "save_plan",
+    description: "Save tomorrow's plan ('Save Plan'). Needs at least 3 tasks and today closed.",
+    input_schema: { type: "object", properties: {}, required: [] },
+  },
+  {
+    name: "submit_plan",
+    description: "Submit tomorrow's plan ('Submit Plan'). Needs 3 to 10 tasks and today closed.",
+    input_schema: { type: "object", properties: {}, required: [] },
   },
   {
     name: "remove_goal",

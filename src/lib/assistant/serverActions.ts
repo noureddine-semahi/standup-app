@@ -5,6 +5,11 @@ import {
   filterUnresolvedDescendants,
   findGoalDeleteBlockReason,
   GoalDeleteBlockedError,
+  computeStreak,
+  findOrphanedContinuationIds,
+  computeClosurePoints,
+  toISODate,
+  addDays,
 } from "@/lib/supabase/db";
 
 // Server-side mirrors of a handful of src/lib/supabase/db.ts functions, for
@@ -54,7 +59,7 @@ async function logGoalEvent(
   supabase: SupabaseClient,
   userId: string,
   goalId: string,
-  kind: "status_change" | "reviewed" | "rescheduled",
+  kind: "status_change" | "reviewed" | "rescheduled" | "priority_change",
   label: string
 ) {
   try {
@@ -460,9 +465,10 @@ export type EditChecklistParams = {
  * Items are named by their text (the model never sees row ids).
  */
 export async function editChecklistAction(supabase: SupabaseClient, userId: string, params: EditChecklistParams) {
-  const { data: goal, error: goalErr } = await supabase.from("goals").select("id, title").eq("id", params.goalId).single();
+  const { data: goal, error: goalErr } = await supabase.from("goals").select("id, title, status").eq("id", params.goalId).single();
   if (goalErr) throw goalErr;
   const title = goal.title as string;
+  const goalStatus = (goal.status as string) ?? "";
   const named = normalizeItemList(params.items);
 
   const { data: existing, error: listErr } = await supabase
@@ -476,13 +482,13 @@ export async function editChecklistAction(supabase: SupabaseClient, userId: stri
   if (params.action === "add") {
     const have = new Set(rows.map((r) => r.text.trim().toLowerCase()));
     const fresh = named.filter((t) => !have.has(t.toLowerCase()));
-    if (fresh.length === 0) return { title, action: params.action, changed: [] as string[], unmatched: named, ambiguous: [] as { name: string; options: string[] }[] };
+    if (fresh.length === 0) return { title, goalStatus, allDone: false, action: params.action, changed: [] as string[], unmatched: named, ambiguous: [] as { name: string; options: string[] }[] };
     const start = rows.reduce((m, r) => Math.max(m, r.position), -1) + 1;
     const { error } = await supabase
       .from("goal_checklist_items")
       .insert(fresh.map((text, i) => ({ user_id: userId, goal_id: params.goalId, text, position: start + i })));
     if (error) throw error;
-    return { title, action: params.action, changed: fresh, unmatched: [] as string[], ambiguous: [] as { name: string; options: string[] }[] };
+    return { title, goalStatus, allDone: false, action: params.action, changed: fresh, unmatched: [] as string[], ambiguous: [] as { name: string; options: string[] }[] };
   }
 
   let target: ChecklistRow[];
@@ -496,7 +502,12 @@ export async function editChecklistAction(supabase: SupabaseClient, userId: stri
     unmatched = m.unmatched;
     ambiguous = m.ambiguous;
   }
-  if (target.length === 0) return { title, action: params.action, changed: [] as string[], unmatched, ambiguous };
+  const finished = (changedIds: Set<string>) => {
+    // Would every item left on the list now be completed? (A non-empty list only.)
+    const left = params.action === "remove" ? rows.filter((r) => !changedIds.has(r.id)) : rows;
+    return left.length > 0 && left.every((r) => (params.action === "check" && changedIds.has(r.id)) || (!changedIds.has(r.id) && (r.status === "completed" || (r.status === undefined && r.is_checked))));
+  };
+  if (target.length === 0) return { title, goalStatus, allDone: false, action: params.action, changed: [] as string[], unmatched, ambiguous };
 
   const ids = target.map((r) => r.id);
   if (params.action === "remove") {
@@ -511,5 +522,271 @@ export async function editChecklistAction(supabase: SupabaseClient, userId: stri
       .in("id", ids);
     if (error) throw error;
   }
-  return { title, action: params.action, changed: target.map((r) => r.text), unmatched, ambiguous };
+  return { title, goalStatus, allDone: finished(new Set(ids)), action: params.action, changed: target.map((r) => r.text), unmatched, ambiguous };
+}
+
+
+// ── Task editing, notes, and the day actions (close / reopen / save / submit) ──
+
+const TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+
+export type EditGoalParams = {
+  goalId: string;
+  title?: unknown;
+  priority?: unknown;
+  linkUrl?: unknown; // "" clears
+  timeOfDay?: unknown; // "HH:MM", "" clears
+  allDay?: unknown;
+};
+
+/** Edits a goal's title / priority / link / time in one go, mirroring updateGoalTitle, updateGoalPriority (incl. single-P1 rule) and updateGoalLink. */
+export async function editGoalAction(supabase: SupabaseClient, userId: string, params: EditGoalParams) {
+  const { data: goal, error: goalErr } = await supabase.from("goals").select("id, plan_id, title").eq("id", params.goalId).single();
+  if (goalErr) throw goalErr;
+
+  const patch: Record<string, unknown> = {};
+  const changes: string[] = [];
+
+  if (typeof params.title === "string") {
+    const title = params.title.trim();
+    if (!title) throw new Error("A task title can't be empty.");
+    patch.title = title;
+    changes.push(`title is now "${title}"`);
+  }
+  let newPriority: number | null = null;
+  if (params.priority !== undefined && params.priority !== null) {
+    const p = Number(params.priority);
+    if (!Number.isInteger(p) || p < 1 || p > 5) throw new Error("Priority must be a number from 1 to 5.");
+    patch.priority = p;
+    newPriority = p;
+    changes.push(`priority is P${p}`);
+  }
+  if (typeof params.linkUrl === "string") {
+    const raw = params.linkUrl.trim();
+    if (!raw) {
+      patch.link_url = null;
+      changes.push("link removed");
+    } else {
+      const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`;
+      patch.link_url = url;
+      changes.push("link updated");
+    }
+  }
+  if (params.allDay === true) {
+    patch.is_all_day = true;
+    patch.time_of_day = null;
+    changes.push("set to all day");
+  } else if (typeof params.timeOfDay === "string") {
+    const raw = params.timeOfDay.trim();
+    if (!raw) {
+      patch.time_of_day = null;
+      changes.push("time cleared");
+    } else {
+      const m = TIME_RE.exec(raw);
+      if (!m) throw new Error("A time must look like 14:30 (24-hour HH:MM).");
+      patch.time_of_day = `${m[1].padStart(2, "0")}:${m[2]}`;
+      patch.is_all_day = false;
+      changes.push(`time set to ${patch.time_of_day}`);
+    }
+  }
+
+  if (Object.keys(patch).length === 0) throw new Error("Nothing to change -- say what to change (title, priority, time or link).");
+
+  const { error } = await supabase.from("goals").update(patch).eq("id", params.goalId);
+  if (error) throw error;
+
+  if (newPriority === 1) {
+    // At most one P1 per plan: demote any other P1 to P2 (same as enforceSingleP1).
+    await supabase.from("goals").update({ priority: 2 }).eq("plan_id", goal.plan_id).eq("priority", 1).neq("id", params.goalId);
+  }
+  if (newPriority !== null) await logGoalEvent(supabase, userId, params.goalId, "priority_change", `Priority changed to P${newPriority}`);
+
+  return { title: (patch.title as string | undefined) ?? (goal.title as string), changes };
+}
+
+/** Adds a note to a goal's Actions & notes (same row the app writes). */
+export async function addGoalNoteAction(supabase: SupabaseClient, userId: string, goalId: string, note: unknown) {
+  const text = typeof note === "string" ? note.trim() : "";
+  if (!text) throw new Error("A note can't be empty.");
+  const { data: goal, error: goalErr } = await supabase.from("goals").select("id, title").eq("id", goalId).single();
+  if (goalErr) throw goalErr;
+  const { error } = await supabase.from("goal_notes").insert({ user_id: userId, goal_id: goalId, note: text, kind: "note" });
+  if (error) throw error;
+  return { title: goal.title as string };
+}
+
+async function planForDate(supabase: SupabaseClient, userId: string, dateISO: string) {
+  const { data, error } = await supabase
+    .from("daily_plans")
+    .select("id, status, reviewed_at, submitted_at")
+    .eq("user_id", userId)
+    .eq("plan_date", dateISO)
+    .maybeSingle();
+  if (error) throw error;
+  return data as { id: string; status: string | null; reviewed_at: string | null; submitted_at: string | null } | null;
+}
+
+async function coveredByPass(supabase: SupabaseClient, userId: string, startISO: string, endISO: string) {
+  const { data, error } = await supabase
+    .from("streak_pass_uses")
+    .select("plan_date")
+    .eq("user_id", userId)
+    .gte("plan_date", startISO)
+    .lte("plan_date", endISO);
+  if (error) throw error;
+  return new Set((data ?? []).map((r: any) => r.plan_date as string));
+}
+
+/** Server mirror of db.ts getStreak() (same reconciliation, same pure helpers), against the request's client. */
+async function getStreakServer(supabase: SupabaseClient, userId: string, todayISO: string): Promise<number> {
+  const windowStartISO = toISODate(addDays(new Date(`${todayISO}T00:00:00`), -400));
+  const [{ data: plans, error: plansErr }, covered] = await Promise.all([
+    supabase.from("daily_plans").select("id, plan_date, reviewed_at, cleared_at").eq("user_id", userId).gte("plan_date", windowStartISO).lte("plan_date", todayISO),
+    coveredByPass(supabase, userId, windowStartISO, todayISO),
+  ]);
+  if (plansErr) throw plansErr;
+
+  const reviewedDates = new Set((plans ?? []).filter((p: any) => !!p.reviewed_at).map((p: any) => p.plan_date as string));
+  const planIds = (plans ?? []).map((p: any) => p.id);
+  if (planIds.length > 0) {
+    const { data: goals, error: goalsErr } = await supabase.from("goals").select("id, plan_id, status, reviewed_at").in("plan_id", planIds);
+    if (goalsErr) throw goalsErr;
+    let goalsData = (goals ?? []) as any[];
+    const canceledIds = new Set(goalsData.filter((g) => g.status === "canceled").map((g) => g.id));
+    if (canceledIds.size > 0) {
+      const { data: edgeRows } = await supabase
+        .from("goal_reschedules")
+        .select("from_goal_id, materialized_goal_id")
+        .eq("materialized", true)
+        .in("materialized_goal_id", Array.from(canceledIds));
+      const edges = (edgeRows ?? []) as any[];
+      if (edges.length > 0) {
+        const sourceIds = [...new Set(edges.map((e) => e.from_goal_id))];
+        const { data: sourceRows } = await supabase.from("goals").select("id, status").in("id", sourceIds);
+        const sourceStatusById = new Map((sourceRows ?? []).map((g: any) => [g.id, g.status as string]));
+        const orphanIds = findOrphanedContinuationIds(edges, sourceStatusById);
+        if (orphanIds.size > 0) goalsData = goalsData.filter((g) => !orphanIds.has(g.id));
+      }
+    }
+    const byPlan = new Map<string, any[]>();
+    for (const g of goalsData) (byPlan.get(g.plan_id) ?? byPlan.set(g.plan_id, []).get(g.plan_id)!).push(g);
+    for (const plan of (plans ?? []) as any[]) {
+      if (reviewedDates.has(plan.plan_date)) continue;
+      if (plan.cleared_at) {
+        reviewedDates.add(plan.plan_date);
+        continue;
+      }
+      const planGoals = byPlan.get(plan.id) ?? [];
+      if (planGoals.length > 0 && planGoals.every((g) => g.status === "postponed" || !!g.reviewed_at)) reviewedDates.add(plan.plan_date);
+    }
+  }
+  for (const d of covered) reviewedDates.add(d);
+  return computeStreak(reviewedDates, todayISO);
+}
+
+/**
+ * Closes today -- the same rules and points as the Today page's "Slide to Finish": every task must have a
+ * status (tasks handed off exclusively and accepted are exempt) and none can still be in progress.
+ */
+export async function closeDayAction(supabase: SupabaseClient, userId: string, todayISO: string) {
+  const plan = await planForDate(supabase, userId, todayISO);
+  if (!plan) throw new Error("There's no plan for today to close.");
+  if (plan.status === "locked") throw new Error("Today is locked.");
+  if (plan.reviewed_at) throw new Error("Today is already closed.");
+  const covered = await coveredByPass(supabase, userId, todayISO, todayISO);
+  if (covered.has(todayISO)) throw new Error("Today is already covered by a streak pass.");
+
+  const { data: goals, error: goalsErr } = await supabase.from("goals").select("id, title, status, reviewed_at").eq("plan_id", plan.id);
+  if (goalsErr) throw goalsErr;
+  const list = (goals ?? []) as { id: string; title: string; status: string; reviewed_at: string | null }[];
+
+  let handedOff = new Set<string>();
+  if (list.length > 0) {
+    const { data: assigns } = await supabase
+      .from("goal_assignments")
+      .select("assigner_goal_id, assignment_type, status")
+      .in("assigner_goal_id", list.map((g) => g.id));
+    handedOff = new Set((assigns ?? []).filter((a: any) => a.assignment_type === "exclusive" && a.status === "accepted").map((a: any) => a.assigner_goal_id));
+  }
+  const reviewable = list.filter((g) => !handedOff.has(g.id));
+  const pending = reviewable.filter((g) => !g.reviewed_at);
+  const inProgress = reviewable.filter((g) => g.status === "in_progress");
+  const names = (xs: { title: string }[]) => xs.slice(0, 5).map((g) => `"${g.title}"`).join(", ") + (xs.length > 5 ? ` and ${xs.length - 5} more` : "");
+  if (list.length > 0 && pending.length > 0) throw new Error(`Review every task before closing the day. Still needs a status: ${names(pending)}.`);
+  if (inProgress.length > 0) throw new Error(`Nothing can still be in progress when you close the day: ${names(inProgress)}.`);
+
+  const streakBeforeToday = await getStreakServer(supabase, userId, todayISO);
+  const closurePoints = computeClosurePoints(streakBeforeToday);
+  const { data, error: rpcErr } = await supabase.rpc("award_closure_points", { p_plan_id: plan.id, p_points: closurePoints });
+  if (rpcErr) throw rpcErr;
+  const row = Array.isArray(data) ? data[0] : data;
+  // The RPC awards points but doesn't set reviewed_at -- do that explicitly, like the page does.
+  const { error: upErr } = await supabase.from("daily_plans").update({ reviewed_at: new Date().toISOString() }).eq("id", plan.id);
+  if (upErr) throw upErr;
+  return { awarded: !!row?.success, points: closurePoints };
+}
+
+/** Reopens a closed day (clears reviewed_at only -- goals keep their reviewed state, as on the page). */
+export async function reopenDayAction(supabase: SupabaseClient, userId: string, todayISO: string) {
+  const plan = await planForDate(supabase, userId, todayISO);
+  if (!plan) throw new Error("There's no plan for today.");
+  if (!plan.reviewed_at) throw new Error("Today isn't closed, so there's nothing to reopen.");
+  const { error } = await supabase.from("daily_plans").update({ reviewed_at: null }).eq("id", plan.id);
+  if (error) throw error;
+}
+
+const PLAN_MIN = 3;
+const PLAN_MAX = 10;
+
+async function readyToPlan(supabase: SupabaseClient, userId: string, planDateISO: string) {
+  const plan = await planForDate(supabase, userId, planDateISO);
+  if (!plan) throw new Error("There's no plan for tomorrow yet -- add a task first.");
+  if (plan.status === "locked") throw new Error("That plan is locked.");
+
+  // Same gate as the Plan Tomorrow page: the previous day must be closed (or empty / pass-covered).
+  const prevISO = toISODate(addDays(new Date(`${planDateISO}T00:00:00`), -1));
+  const prev = await planForDate(supabase, userId, prevISO);
+  if (prev && !prev.reviewed_at) {
+    const covered = await coveredByPass(supabase, userId, prevISO, prevISO);
+    if (!covered.has(prevISO)) {
+      const { data: prevGoals } = await supabase.from("goals").select("id").eq("plan_id", prev.id).limit(1);
+      if ((prevGoals ?? []).length > 0) throw new Error("Close today first -- tomorrow's plan unlocks once today is closed.");
+    }
+  }
+
+  const { data: goals, error } = await supabase.from("goals").select("id, title").eq("plan_id", plan.id);
+  if (error) throw error;
+  const count = (goals ?? []).filter((g: any) => (g.title ?? "").trim().length > 0).length;
+  if (count < PLAN_MIN) throw new Error(`You need at least ${PLAN_MIN} tasks in tomorrow's plan (you have ${count}).`);
+  if (count > PLAN_MAX) throw new Error(`A plan can hold at most ${PLAN_MAX} tasks (you have ${count}).`);
+  return { plan, count };
+}
+
+/**
+ * "Save plan": everything the Assistant adds or edits is written straight to the plan, so there is nothing
+ * left to flush. This checks the plan is valid and reports it (it can't set the page's own saved latch,
+ * which is a hash of the page's in-memory state).
+ */
+export async function savePlanAction(supabase: SupabaseClient, userId: string, tomorrowISO: string) {
+  const { count } = await readyToPlan(supabase, userId, tomorrowISO);
+  return { count };
+}
+
+/** Submits tomorrow's plan: >=3 tasks, status submitted, planning points -- same as the page. No hash is recorded, which the page treats as "submitted before tracking" (a plain submitted plan). */
+export async function submitPlanAction(supabase: SupabaseClient, userId: string, tomorrowISO: string) {
+  const { plan, count } = await readyToPlan(supabase, userId, tomorrowISO);
+  const { error } = await supabase
+    .from("daily_plans")
+    .update({ status: "submitted", submitted_at: new Date().toISOString(), submitted_hash: null })
+    .eq("id", plan.id);
+  if (error) throw error;
+  let awarded = false;
+  try {
+    const { data } = await supabase.rpc("award_planning_points", { p_plan_id: plan.id, p_points: 5 });
+    const row = Array.isArray(data) ? data[0] : data;
+    awarded = !!row?.success;
+  } catch {
+    // the submission itself succeeded; points are a bonus
+  }
+  return { count, awarded };
 }

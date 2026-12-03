@@ -26,7 +26,7 @@ import { loadCardPresentation, saveCardPresentation } from "@/lib/cardPresentati
 import { computeRevealScroll } from "@/lib/revealAboveBar";
 import ConfirmRemoveModal from "@/components/ConfirmRemoveModal";
 import AddFlowModal from "@/components/AddFlowModal";
-import AssistantPanel from "@/components/AssistantPanel";
+import { useAssistant, useOnAssistantAction } from "@/components/AssistantProvider";
 import MarqueeText from "@/components/MarqueeText";
 import GoalTypeSelect from "@/components/GoalTypeSelect";
 import GoalTypeInfoModal from "@/components/GoalTypeInfoModal";
@@ -374,7 +374,10 @@ export default function TodayPage() {
   // localStorage doesn't exist during SSR.
   const [barExpanded, setBarExpanded] = useState(true);
   // The Assistant pop-up, opened from the pill on the bottom bar.
-  const [showAssistant, setShowAssistant] = useState(false);
+  const { openAssistant } = useAssistant();
+  useOnAssistantAction(() => {
+    refresh({ silent: true });
+  });
   useEffect(() => {
     try {
       const stored = window.localStorage.getItem("standup-today-bar-expanded");
@@ -3650,12 +3653,12 @@ export default function TodayPage() {
               <div ref={barRef} className="fixed-action-bar today-fixed-bar" data-expanded={barExpanded}>
                 <button
                   type="button"
-                  onClick={() => setShowAssistant(true)}
+                  onClick={openAssistant}
                   className="bar-assistant-btn"
                   data-testid="bar-assistant-btn"
                 >
                   <Sparkles size={14} />
-                  <span>{t("dashboard.assistant")}</span>
+                  <span>{t("assistant.barLabel")}</span>
                 </button>
                 <button
                   type="button"
@@ -3753,10 +3756,6 @@ export default function TodayPage() {
       {/* The add flow: a detached, centred pop-up over everything, portaled to <body>. It stays
           open after a Task is created so several can be added in a row, and only closes on an
           explicit dismissal (X / Done / Esc / backdrop). */}
-      {showAssistant && (
-        <AssistantPanel onClose={() => setShowAssistant(false)} onActionTaken={() => refresh({ silent: true })} />
-      )}
-
       <AddFlowModal
         open={addFlowStep !== "closed" && !dayClosed}
         onClose={resetAddFlow}

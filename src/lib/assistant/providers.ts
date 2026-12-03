@@ -74,23 +74,72 @@ export async function callAnthropic(apiKey: string, systemPrompt: string, userMe
   };
 }
 
-// gemini-2.0-flash was retired — confirmed live against the API in
-// September 2026 via its own 404 error, which named this replacement.
-// generateContent (used below) is still fully supported for this model;
-// Google's newer "Interactions API" is only the *preferred* surface for
-// new projects, not a hard requirement — not worth migrating to yet.
-const GEMINI_MODEL = "gemini-3.6-flash";
+// Models are tried in order. The lite models answer in about a second and handle
+// tool calls fine; gemini-3.6-flash is only the last resort because under free-tier
+// load it returned 503s and sometimes stalled for minutes (verified Dec 2026), which
+// made the assistant fail and "Scan a list" hang. A retired model answers 404
+// (gemini-2.0-flash and 2.5 both did), which also just moves on to the next one.
+// generateContent is still fully supported; Google's newer "Interactions API" is
+// only the *preferred* surface for new projects, not a requirement.
+export const GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash"];
 
-// Free-tier Gemini models get deprioritized under load and return a
-// transient 503 ("currently experiencing high demand") fairly often — not
-// an error in our request, just Google's infra shedding load. Worth a
-// couple of quick automatic retries before surfacing it as a failure,
-// since the free tier is the whole point of running this provider.
+// Each attempt gets a deadline, so a stalled model costs seconds, not the whole request.
+const GEMINI_TIMEOUT_MS = 10_000;
+const GEMINI_IMAGE_TIMEOUT_MS = 25_000;
+
+// Free-tier Gemini models get deprioritized under load and return a transient 503
+// ("currently experiencing high demand") fairly often -- not an error in our
+// request, just Google shedding load. One quick retry on the same model, then the
+// next model.
 const RETRYABLE_STATUSES = new Set([503, 429]);
-const RETRY_DELAYS_MS = [500, 1500];
+const RETRY_DELAY_MS = 500;
+
+export const GEMINI_BUSY_MESSAGE = "The AI assistant is busy right now. Please try again in a moment.";
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Runs one generateContent request against the model list. Busy / timed-out /
+// retired models fall through to the next one; anything else (a bad request, a bad
+// key) is thrown straight away, since another model wouldn't change the outcome.
+async function geminiGenerate(apiKey: string, requestBody: string, timeoutMs: number): Promise<any> {
+  let sawBusy = false;
+  let lastNote = "";
+  for (const model of GEMINI_MODELS) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let res: Response;
+      try {
+        res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+          { method: "POST", headers: { "content-type": "application/json" }, body: requestBody, signal: AbortSignal.timeout(timeoutMs) }
+        );
+      } catch {
+        // Timed out or the network dropped: try the next model rather than retrying this one.
+        sawBusy = true;
+        lastNote = `${model} did not respond`;
+        break;
+      }
+      if (res.ok) return res.json();
+
+      const errBody = await res.text().catch(() => "");
+      if (RETRYABLE_STATUSES.has(res.status)) {
+        sawBusy = true;
+        lastNote = `${model} is busy (${res.status})`;
+        if (attempt === 0) {
+          await sleep(RETRY_DELAY_MS);
+          continue;
+        }
+        break;
+      }
+      if (res.status === 404) {
+        lastNote = `${model} is no longer available`;
+        break;
+      }
+      throw new Error(`Gemini request failed (${res.status}): ${errBody}`);
+    }
+  }
+  throw new Error(sawBusy ? GEMINI_BUSY_MESSAGE : `Gemini request failed: ${lastNote || "no model available"}`);
 }
 
 export async function callGemini(apiKey: string, systemPrompt: string, userMessage: string): Promise<ProviderResult> {
@@ -108,25 +157,7 @@ export async function callGemini(apiKey: string, systemPrompt: string, userMessa
     ],
   });
 
-  let res: Response;
-  let attempt = 0;
-  while (true) {
-    res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`,
-      { method: "POST", headers: { "content-type": "application/json" }, body: requestBody }
-    );
-
-    if (res.ok || !RETRYABLE_STATUSES.has(res.status) || attempt >= RETRY_DELAYS_MS.length) break;
-    await sleep(RETRY_DELAYS_MS[attempt]);
-    attempt++;
-  }
-
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => "");
-    throw new Error(`Gemini request failed (${res.status}): ${errBody}`);
-  }
-
-  const data = await res.json();
+  const data = await geminiGenerate(apiKey, requestBody, GEMINI_TIMEOUT_MS);
   const parts: any[] = data.candidates?.[0]?.content?.parts ?? [];
   const functionCallPart = parts.find((p) => p.functionCall);
   const text = parts.filter((p) => typeof p.text === "string").map((p) => p.text).join(" ");
@@ -168,37 +199,12 @@ export async function readImageWithAnthropic(apiKey: string, prompt: string, ima
   return ((data.content ?? []) as any[]).filter((b) => b.type === "text").map((b) => b.text).join("\n");
 }
 
-// Reading an image uses a lighter model than the assistant's tool-calling:
-// gemini-3.6-flash stalled for minutes under free-tier load (verified Dec 2026)
-// while the lite model answered in about a second, and plain text extraction
-// doesn't need the bigger one.
-const GEMINI_VISION_MODEL = "gemini-3.5-flash-lite";
-const VISION_TIMEOUT_MS = 40_000;
-
 export async function readImageWithGemini(apiKey: string, prompt: string, imageBase64: string, mimeType: string): Promise<string> {
   const requestBody = JSON.stringify({
     contents: [{ role: "user", parts: [{ inline_data: { mime_type: mimeType, data: imageBase64 } }, { text: prompt }] }],
     generationConfig: { responseMimeType: "application/json" },
   });
-
-  let res: Response;
-  let attempt = 0;
-  while (true) {
-    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_VISION_MODEL}:generateContent?key=${apiKey}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: requestBody,
-      signal: AbortSignal.timeout(VISION_TIMEOUT_MS),
-    });
-    if (res.ok || !RETRYABLE_STATUSES.has(res.status) || attempt >= RETRY_DELAYS_MS.length) break;
-    await sleep(RETRY_DELAYS_MS[attempt]);
-    attempt++;
-  }
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => "");
-    throw new Error(`Gemini request failed (${res.status}): ${errBody}`);
-  }
-  const data = await res.json();
+  const data = await geminiGenerate(apiKey, requestBody, GEMINI_IMAGE_TIMEOUT_MS);
   const parts: any[] = data.candidates?.[0]?.content?.parts ?? [];
   return parts.filter((p) => typeof p.text === "string").map((p) => p.text).join("\n");
 }

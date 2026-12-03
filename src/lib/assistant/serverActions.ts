@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { normalizeItemList } from "./scanList";
 import {
   walkMaterializedChain,
   filterUnresolvedDescendants,
@@ -87,14 +88,19 @@ export type AddGoalParams = {
   details?: string | null;
   priority?: number;
   dateISO?: string | null; // omitted -> Backlog
+  // Optional checklist created with the goal. Only scheduled goals have checklists
+  // (Backlog items don't), so this requires dateISO.
+  checklistItems?: unknown;
 };
 
 export async function addGoalAction(supabase: SupabaseClient, userId: string, params: AddGoalParams) {
   const title = params.title.trim();
   if (!title) throw new Error("A goal needs a title.");
   const priority = typeof params.priority === "number" && params.priority >= 1 && params.priority <= 5 ? params.priority : 3;
+  const checklistItems = normalizeItemList(params.checklistItems);
 
   if (!params.dateISO) {
+    if (checklistItems.length > 0) throw new Error("A checklist needs a day -- the Backlog can't hold one.");
     const { data, error } = await supabase
       .from("goal_backlog")
       .insert({ user_id: userId, title, details: params.details?.trim() || null, priority })
@@ -134,7 +140,18 @@ export async function addGoalAction(supabase: SupabaseClient, userId: string, pa
     await supabase.from("goals").update({ priority: 2 }).eq("plan_id", plan.id).eq("priority", 1).neq("id", created.id);
   }
 
-  return { kind: "scheduled" as const, goal: created, dateISO: params.dateISO };
+  if (checklistItems.length > 0) {
+    const { error: checklistErr } = await supabase.from("goal_checklist_items").insert(
+      checklistItems.map((text, position) => ({ user_id: userId, goal_id: created.id, text, position }))
+    );
+    if (checklistErr) {
+      // Don't leave a half-made goal behind: the user asked for the task AND its list.
+      await supabase.from("goals").delete().eq("id", created.id);
+      throw checklistErr;
+    }
+  }
+
+  return { kind: "scheduled" as const, goal: created, dateISO: params.dateISO, checklistCount: checklistItems.length };
 }
 
 /**

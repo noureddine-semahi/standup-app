@@ -30,6 +30,23 @@ function cleanItem(raw: unknown): string {
   return s.slice(0, SCAN_MAX_ITEM_LENGTH).trim();
 }
 
+/** Cleans a list of raw item texts (strips bullets/checkbox glyphs, trims, drops blanks and non-strings, de-duplicates case-insensitively, caps count and length). */
+export function normalizeItemList(candidates: unknown): string[] {
+  if (!Array.isArray(candidates)) return [];
+  const seen = new Set<string>();
+  const items: string[] = [];
+  for (const c of candidates) {
+    const item = cleanItem(c);
+    if (!item) continue;
+    const key = item.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push(item);
+    if (items.length >= SCAN_MAX_ITEMS) break;
+  }
+  return items;
+}
+
 /** Parses the model's reply (a JSON array, possibly fenced, or plain lines as a fallback) into de-duplicated item texts. */
 export function parseScannedItems(reply: string): string[] {
   const text = (reply ?? "").trim();
@@ -49,17 +66,5 @@ export function parseScannedItems(reply: string): string[] {
     }
   }
   if (!candidates) candidates = unfenced.split(/\r?\n/);
-
-  const seen = new Set<string>();
-  const items: string[] = [];
-  for (const c of candidates) {
-    const item = cleanItem(c);
-    if (!item) continue;
-    const key = item.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    items.push(item);
-    if (items.length >= SCAN_MAX_ITEMS) break;
-  }
-  return items;
+  return normalizeItemList(candidates);
 }

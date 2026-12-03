@@ -14,7 +14,13 @@ export const ASSISTANT_TOOLS = [
         title: { type: "string", description: "Short goal title." },
         details: { type: "string", description: "Optional extra detail." },
         priority: { type: "integer", minimum: 1, maximum: 5, description: "1 = highest priority, 5 = lowest. Default 3 if unspecified." },
-        date_iso: { type: "string", description: "YYYY-MM-DD to schedule on a specific day. Omit entirely to add to the Backlog instead." },
+        date_iso: { type: "string", description: "YYYY-MM-DD to schedule on a specific day. Omit entirely to add to the Backlog instead (but see checklist_items)." },
+        checklist_items: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Optional checklist for the goal. When the user gives a list of things (to buy, pack, bring, or steps to do), keep the title short (e.g. 'Go to Costco') and put each thing here as its own short string (e.g. ['Meat', 'Chicken', 'Toilet paper']). A checklist needs a day: if the user gave none, schedule it for today instead of the Backlog.",
+        },
       },
       required: ["title"],
     },

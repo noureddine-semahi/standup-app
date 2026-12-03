@@ -17114,3 +17114,222 @@ button.status-chip-trigger[aria-expanded="true"] {
     display: none;
   }
 }
+
+/* Add Task pop-up (AddFlowModal): shared by Today and Tomorrow. Same steel-rimmed
+   chassis as the remove confirmation. A detached, centred dialog over a full-screen
+   scrim, portaled to <body> so it sits above the header and both fixed action bars.
+   Sized by the dynamic viewport (dvh), so with a phone keyboard open it re-centres in
+   the visible area, and it scrolls internally so the Major Goal form stays reachable.
+   z-index is below the goal-type info dialog (9999) that it can open. */
+.add-flow-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.75rem;
+  background: rgba(2, 4, 8, 0.72);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  overflow-y: auto;
+}
+
+.add-flow-modal {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 460px;
+  max-height: calc(100dvh - 1.5rem);
+  display: flex;
+  flex-direction: column;
+  padding: 14px 14px 12px;
+  color: #e5e7eb;
+  border: 2px solid transparent;
+  border-radius: 16px;
+  background:
+    linear-gradient(180deg, #11151c, #080b10) padding-box,
+    radial-gradient(ellipse 26% 90% at 6% 0%, rgba(240, 246, 255, 0.8), transparent 100%) border-box,
+    radial-gradient(ellipse 20% 90% at 94% 0%, rgba(214, 226, 242, 0.45), transparent 100%) border-box,
+    linear-gradient(180deg, #a2adbd 0%, #6a788b 32%, #465363 62%, #232a35 90%, #607085 100%) border-box;
+  box-shadow:
+    inset 0 3px 8px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(2, 4, 8, 0.6),
+    0 14px 36px -10px rgba(0, 0, 0, 0.8);
+}
+
+.add-flow-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 10px;
+}
+
+.add-flow-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #f4f5f7;
+}
+
+.add-flow-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(229, 231, 235, 0.8);
+  cursor: pointer;
+}
+
+.add-flow-close:hover:not(:disabled) {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.add-flow-close:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.add-flow-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.35);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+.add-flow-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 38px;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: rgba(229, 231, 235, 0.6);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.add-flow-tab[aria-pressed="true"] {
+  color: #fdba74;
+  border-color: rgba(245, 158, 11, 0.45);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(0, 0, 0, 0.18));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.add-flow-tab:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.add-flow-body {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.add-flow-added {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.add-flow-added-label {
+  margin-bottom: 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(52, 211, 153, 0.9);
+}
+
+.add-flow-added-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 6.5rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.add-flow-added-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: rgba(229, 231, 235, 0.75);
+}
+
+.add-flow-added-list li svg {
+  flex-shrink: 0;
+  color: #34d399;
+}
+
+.add-flow-added-list li span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-theme="light"] .add-flow-modal {
+  color: #26282d;
+  background:
+    linear-gradient(180deg, #f4f1ea, #e3ddd0) padding-box,
+    radial-gradient(ellipse 26% 90% at 6% 0%, #ffffff, transparent 100%) border-box,
+    radial-gradient(ellipse 20% 90% at 94% 0%, rgba(255, 255, 255, 0.85), transparent 100%) border-box,
+    linear-gradient(180deg, #f2f4f7 0%, #c4cad2 32%, #a0a8b2 62%, #6c747e 90%, #c2c9d1 100%) border-box;
+  box-shadow:
+    inset 0 3px 8px rgba(60, 48, 36, 0.25),
+    0 0 0 1px rgba(60, 48, 36, 0.45),
+    0 14px 36px -10px rgba(40, 32, 28, 0.5);
+}
+
+[data-theme="light"] .add-flow-title {
+  color: #1f2125;
+}
+
+[data-theme="light"] .add-flow-close {
+  color: #3a3d44;
+  border-color: rgba(60, 48, 36, 0.3);
+  background: rgba(255, 255, 255, 0.6);
+}
+
+[data-theme="light"] .add-flow-tabs {
+  background: rgba(60, 48, 36, 0.12);
+  box-shadow: inset 0 1px 3px rgba(60, 48, 36, 0.25);
+}
+
+[data-theme="light"] .add-flow-tab {
+  color: rgba(40, 42, 48, 0.65);
+}
+
+[data-theme="light"] .add-flow-tab[aria-pressed="true"] {
+  color: #7a4d00;
+  border-color: rgba(202, 138, 4, 0.55);
+  background: rgba(255, 255, 255, 0.75);
+}
+
+[data-theme="light"] .add-flow-added {
+  border-top-color: rgba(60, 48, 36, 0.2);
+}
+
+[data-theme="light"] .add-flow-added-list li {
+  color: rgba(40, 42, 48, 0.8);
+}
+
+[data-theme="light"] .add-flow-added-label {
+  color: #0f7a4f;
+}

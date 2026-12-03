@@ -77,7 +77,7 @@ export const ASSISTANT_TOOLS = [
       properties: {
         goal_id: { type: "string", description: "The id of the goal, from the provided goal list." },
         action: { type: "string", enum: ["check", "missing", "uncheck", "remove", "add"], description: "What to do with the items: check = done, missing = couldn't get it, uncheck = back to pending." },
-        items: { type: "array", items: { type: "string" }, description: "Item texts to act on (for 'add', the new items)." },
+        items: { type: "array", items: { type: "string" }, description: "Item texts to act on (for 'add', the new items). For check/missing/uncheck/remove, pass each name EXACTLY as the user said it -- one entry per thing they named. Never expand one name into several items yourself: if they said 'cheese', pass ['cheese'] even if the checklist has two cheeses (the app will ask which one they mean)." },
         all: { type: "boolean", description: "Apply to every item in the checklist (only with check, uncheck or remove, and no items)." },
       },
       required: ["goal_id", "action"],

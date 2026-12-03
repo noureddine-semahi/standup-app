@@ -16,6 +16,7 @@ import { useVoiceListener, type ListenIssue } from "@/lib/assistant/recognition"
 import VoiceSettingsPanel from "@/components/VoiceSettingsPanel";
 import VoiceTranscript, { type TranscriptMessage } from "@/components/VoiceTranscript";
 import TaskPresentation, { type PresentationStatus } from "@/components/TaskPresentation";
+import { isKnockJokeRequest, startKnockJoke, stepKnockJoke, type KnockState } from "@/lib/assistant/knockJoke";
 import { isTodayTasksRequest } from "@/lib/assistant/todayTasksIntent";
 import { loadTodaysTasks, type PresentedTask } from "@/lib/assistant/todayTasks";
 import { statusLabel } from "@/lib/goalStatus";
@@ -30,6 +31,7 @@ type AssistantResponse = {
   requiresConfirmation?: boolean;
   confirmAction?: ToolCall;
   navOptions?: NavOption[]; // "which one?" choices for an ambiguous navigation request
+  playful?: boolean; // the Easter-egg punchline: Stan shows his happy pose
 };
 
 type AssistantPanelProps = {
@@ -106,6 +108,8 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
   const voice = useStanVoice(language, () => listeningRef.current);
   const { announce: announceVoice } = voice;
   const introSpoken = useRef(false);
+  // STAN-EGG-01: where the user-invoked knock-knock joke is (null = no joke in progress).
+  const jokeRef = useRef<KnockState>(null);
 
   // --- Presentation stage: today's real tasks beside a smaller Stan, optionally read aloud one item at a time ---
   const [presentation, setPresentation] = useState<{ status: PresentationStatus; tasks: PresentedTask[] } | null>(null);
@@ -239,7 +243,10 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     listener.stop();
     setVoiceMode(false);
     setPaused(false);
-    if (stopSpeech) stopVoice();
+    if (stopSpeech) {
+      stopVoice();
+      jokeRef.current = null; // ending the voice conversation also ends a joke in progress
+    }
   }
 
   // Stan himself is the voice control. Thinking ignores taps; speaking stops the speech and goes straight to listening.
@@ -383,6 +390,41 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     lastSubmit.current = { text: message, at: now };
     addMsg("user", message);
 
+    // The knock-knock Easter egg: only when asked for, and only ever advanced by the user's own replies. No AI request.
+    const sayJoke = (line: string, playful?: boolean) => {
+      if (message === input.trim()) setInput("");
+      setError(null);
+      setPendingQuestion(null);
+      setLastResponse({ message: line, ...(playful ? { playful: true } : {}) });
+    };
+    // Asking for the joke (again) always starts it from the top, even in the middle of one.
+    if (isKnockJokeRequest(message)) {
+      const start = startKnockJoke(Date.now());
+      jokeRef.current = start.state;
+      sayJoke(start.line);
+      return;
+    }
+    const todayISO = toISODate(new Date());
+    const joke = stepKnockJoke(jokeRef.current, message, Date.now(), Math.random, (m) => resolveNavigation(m, todayISO).kind !== "none" || isTodayTasksRequest(m));
+    if (joke.kind === "reply") {
+      jokeRef.current = joke.state;
+      sayJoke(joke.line, joke.punchline);
+      return;
+    }
+    if (joke.kind === "cancel") {
+      jokeRef.current = null;
+      stopVoice();
+      sayJoke(t("assistant.joke.cancelled"));
+      return;
+    }
+    if (joke.kind === "clarify") {
+      // Not a joke reply and not a change of topic: stay on this stage and say what is expected. Local, no AI.
+      jokeRef.current = joke.state;
+      sayJoke(t(joke.stage === "who" ? "assistant.joke.clarifyWho" : "assistant.joke.clarifyDing"));
+      return;
+    }
+    jokeRef.current = null; // nothing in progress, expired, or the user clearly moved on: handle the message normally
+
     // "Show me today's tasks" is answered from the user's real data, right here: no AI request, no usage credit.
     if (isTodayTasksRequest(message)) {
       if (message === input.trim()) setInput("");
@@ -500,7 +542,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
               ? "speaking"
               : voiceMode && paused
                 ? "paused"
-                : orbState === "finished" && lastResponse?.actionTaken
+                : orbState === "finished" && (lastResponse?.actionTaken || lastResponse?.playful)
                 ? "success"
                 : "idle";
   const mouth = useMouth(voice.speaking, voice.wordEvent);

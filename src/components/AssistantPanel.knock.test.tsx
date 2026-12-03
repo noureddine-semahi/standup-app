@@ -86,7 +86,7 @@ describe("Knock clock Easter egg", () => {
   it("runs the exact dialogue with typed replies and the first punchline; no AI request, no usage lookup", async () => {
     mount();
     await runJoke(0.1);
-    await waitFor(() => expect(shown()).toContain("Ding emmak!!"));
+    await waitFor(() => expect(shown()).toContain("Ding Gemmak!!"));
     expect(shown()).not.toContain("Ding bavak!!");
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(getSession).not.toHaveBeenCalled();
@@ -96,13 +96,13 @@ describe("Knock clock Easter egg", () => {
     mount();
     await runJoke(0.9);
     await waitFor(() => expect(shown()).toContain("Ding bavak!!"));
-    expect(shown()).not.toContain("Ding emmak!!");
+    expect(shown()).not.toContain("Ding Gemmak!!");
   });
 
   it("speaks each of Stan's lines with the existing voice, and Stan is happy on the punchline", async () => {
     mount();
     await runJoke(0.1);
-    await waitFor(() => expect(spoken.map((u) => u.text.replace(/\s+/g, " ").trim())).toEqual(["Knock, knock!!", "Stan Ding.", "Ding emmak!!"].map((s) => expect.stringContaining(s))));
+    await waitFor(() => expect(spoken.map((u) => u.text.replace(/\s+/g, " ").trim())).toEqual(["Knock, knock!!", "Stan Ding.", "Ding Gemmak!!"].map((s) => expect.stringContaining(s))));
     act(() => spoken[spoken.length - 1].onstart?.());
     act(() => spoken[spoken.length - 1].onend?.());
     await waitFor(() => expect(mascot()).toBe("success"), { timeout: 2500 });
@@ -111,7 +111,7 @@ describe("Knock clock Easter egg", () => {
   it("accepts the user's lines in different forms and does not advance on its own", async () => {
     mount();
     await runJoke(0.1, ["Stan, do the Ding joke", "whos there", "DING WHO"]);
-    await waitFor(() => expect(shown()).toContain("Ding emmak!!"));
+    await waitFor(() => expect(shown()).toContain("Ding Gemmak!!"));
   });
 
   it("waits for the user: nothing further is said without a reply", async () => {
@@ -121,7 +121,7 @@ describe("Knock clock Easter egg", () => {
     await waitFor(() => expect(shown()).toContain("Knock, knock!!"));
     await new Promise((r) => setTimeout(r, 700));
     expect(shown()).not.toContain("Stan Ding.");
-    expect(shown()).not.toContain("Ding emmak!!");
+    expect(shown()).not.toContain("Ding Gemmak!!");
   });
 
   it("can be cancelled at any point; the punchline is never delivered afterwards", async () => {
@@ -135,7 +135,7 @@ describe("Knock clock Easter egg", () => {
     await waitFor(() => expect(shown()).toContain("No problem."));
     type("Ding who?");
     await new Promise((r) => setTimeout(r, 300));
-    expect(shown()).not.toMatch(/Ding (emmak|bavak)/);
+    expect(shown()).not.toMatch(/Ding (Gemmak|bavak)/);
   });
 
   it("drops the joke when the user moves on, and handles the message normally (navigation still works)", async () => {
@@ -156,7 +156,7 @@ describe("Knock clock Easter egg", () => {
     type("who's there");
     type("what is the ding of a bell");
     await new Promise((r) => setTimeout(r, 300));
-    expect(shown()).not.toMatch(/Knock, knock|Stan Ding\.|Ding (emmak|bavak)/);
+    expect(shown()).not.toMatch(/Knock, knock|Stan Ding\.|Ding (Gemmak|bavak)/);
   });
 });
 
@@ -180,9 +180,9 @@ describe("Knock, knock regression (EGG-01B)", () => {
     await waitFor(() => expect(shown()).toContain("Stan Ding."));
     type("hmm");
     await waitFor(() => expect(shown()).toContain("Say \"Ding who?\""));
-    expect(shown()).not.toMatch(/Ding (emmak|bavak)/);
+    expect(shown()).not.toMatch(/Ding (Gemmak|bavak)/);
     type("ding who is it");
-    await waitFor(() => expect(shown()).toMatch(/Ding (emmak|bavak)!!/));
+    await waitFor(() => expect(shown()).toMatch(/Ding (Gemmak|bavak)!!/));
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(getSession).not.toHaveBeenCalled();
   });
@@ -198,7 +198,7 @@ describe("Knock, knock regression (EGG-01B)", () => {
     await waitFor(() => expect(shown()).toContain("Knock, knock!!"));
     type("ding who"); // wrong stage after the restart: clarification, not the punchline
     await waitFor(() => expect(shown()).toContain("Say \"Who's there?\""));
-    expect(shown()).not.toMatch(/Ding (emmak|bavak)/);
+    expect(shown()).not.toMatch(/Ding (Gemmak|bavak)/);
   });
 
   it("can be played twice in a row", async () => {
@@ -211,7 +211,7 @@ describe("Knock, knock regression (EGG-01B)", () => {
       type("who's there");
       await waitFor(() => expect(shown()).toContain("Stan Ding."));
       type("ding who");
-      await waitFor(() => expect(shown()).toContain("Ding emmak!!"));
+      await waitFor(() => expect(shown()).toContain("Ding Gemmak!!"));
     }
     expect(fetchSpy).not.toHaveBeenCalled();
   });

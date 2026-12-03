@@ -46,3 +46,22 @@ describe("speakableText navigation paths", () => {
     expect(speakableText("Finances › Planner opened.")).toBe("Finances, Planner opened.");
   });
 });
+
+import { sanitizeVoiceSettings, resolveVoice, DEFAULT_VOICE_SETTINGS } from "./voice";
+
+describe("voice settings", () => {
+  it("clamps and repairs stored values", () => {
+    expect(sanitizeVoiceSettings(null)).toEqual(DEFAULT_VOICE_SETTINGS);
+    expect(sanitizeVoiceSettings({ pitch: 99, rate: -3, volume: "x", voiceId: 5 })).toEqual({ voiceId: null, pitch: 1.6, rate: 0.7, volume: 1 });
+  });
+  it("uses the chosen voice only when it can speak the reply's language, else the best automatic pick", () => {
+    const voices = [
+      { id: "a", name: "Alpha", lang: "en-US", localService: true, isDefault: false },
+      { id: "b", name: "Beta", lang: "es-ES", localService: true, isDefault: false },
+    ];
+    expect(resolveVoice(voices, "en", "a")?.id).toBe("a");
+    expect(resolveVoice(voices, "es", "a")?.id).toBe("b");
+    expect(resolveVoice(voices, "en", "gone")?.id).toBe("a");
+    expect(resolveVoice([], "en", null)).toBeNull();
+  });
+});

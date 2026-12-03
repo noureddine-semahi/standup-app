@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { editGoalAction, addGoalNoteAction, closeDayAction, reopenDayAction, savePlanAction, submitPlanAction } from "./serverActions";
+import { editGoalAction, addGoalNoteAction, closeDayAction, rescheduleGoalAction, reopenDayAction, savePlanAction, submitPlanAction } from "./serverActions";
 import { ASSISTANT_TOOLS } from "./tools";
 
 type Row = Record<string, any>;
@@ -127,6 +127,43 @@ describe("closeDayAction / reopenDayAction", () => {
     expect(a.rpcCalls).toHaveLength(0);
     const b = createDb({ daily_plans: [{ ...plan }], goals: [{ id: "g1", plan_id: "p1", title: "Gym", status: "in_progress", reviewed_at: "x" }] });
     await expect(closeDayAction(b.client, "u1", TODAY)).rejects.toThrow(/in progress/);
+  });
+
+  it("lets the day close when every task is completed or rescheduled, even a rescheduled one with no reviewed_at", async () => {
+    const { client, tables, rpcCalls } = createDb({
+      daily_plans: [{ ...plan }],
+      goals: [
+        { id: "g1", plan_id: "p1", title: "Follow up with the court", status: "postponed", reviewed_at: null },
+        { id: "g2", plan_id: "p1", title: "Follow up with Goodwin & Co", status: "postponed", reviewed_at: null },
+        { id: "g3", plan_id: "p1", title: "Done one", status: "completed", reviewed_at: "x" },
+      ],
+    });
+    await expect(closeDayAction(client, "u1", TODAY)).resolves.toMatchObject({ awarded: true });
+    expect(rpcCalls[0].fn).toBe("award_closure_points");
+    expect(tables.daily_plans[0].reviewed_at).toBeTruthy();
+  });
+
+  it("still names a task that has no status while rescheduled ones are fine", async () => {
+    const { client } = createDb({
+      daily_plans: [{ ...plan }],
+      goals: [
+        { id: "g1", plan_id: "p1", title: "Court", status: "postponed", reviewed_at: null },
+        { id: "g2", plan_id: "p1", title: "Gym", status: "pending", reviewed_at: null },
+      ],
+    });
+    await expect(closeDayAction(client, "u1", TODAY)).rejects.toThrow(/Still needs a status: "Gym"./);
+  });
+
+  it("rescheduling through the assistant marks the task reviewed (and awards awareness once)", async () => {
+    const { client, tables, rpcCalls } = createDb({
+      daily_plans: [{ ...plan, awareness_awarded: false }],
+      goals: [{ id: "g1", plan_id: "p1", title: "Court", status: "not_started", reviewed_at: null, priority: 2 }],
+    });
+    await rescheduleGoalAction(client, "u1", "g1", TOMORROW, TODAY);
+    expect(tables.goals[0]).toMatchObject({ status: "postponed" });
+    expect(tables.goals[0].reviewed_at).toBeTruthy();
+    expect(rpcCalls.map((c) => c.fn)).toEqual(["award_awareness_points"]);
+    await expect(closeDayAction(client, "u1", TODAY)).resolves.toMatchObject({ awarded: true });
   });
 
   it("exempts a task handed off exclusively and accepted", async () => {

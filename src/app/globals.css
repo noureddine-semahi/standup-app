@@ -18232,3 +18232,22 @@ button.status-chip-trigger[aria-expanded="true"] {
 .assistant-orb-transcript { min-height: 5.5rem; }
 .assistant-orb-vs .vs-actions { flex-wrap: wrap; gap: 0.35rem; }
 .assistant-orb-vs .vs-actions button { flex: 0 0 auto; }
+/* STAN-VOICE-03: character voice gallery. */
+.assistant-orb-vs .vs-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; min-height: 0; }
+.vs-card { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.45rem; padding: 0.35rem 0.5rem; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.14); background-color: rgba(255, 255, 255, 0.05); }
+.vs-card[data-selected="true"] { border-color: rgba(255, 211, 110, 0.75); background-color: rgba(255, 211, 110, 0.1); }
+.vs-card-icon { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background-color: rgba(154, 140, 255, 0.25); color: #d6ceff; }
+.vs-card[data-selected="true"] .vs-card-icon { background-color: rgba(255, 211, 110, 0.25); color: #ffd36e; }
+.vs-card-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.vs-card-text strong { font-size: 0.8rem; }
+.vs-card-desc { font-size: 0.68rem; opacity: 0.85; }
+.vs-card-badge { font-size: 0.6rem; opacity: 0.6; font-style: italic; }
+.vs-card[data-fidelity="variation"] .vs-card-badge { color: #ffb347; opacity: 0.9; }
+.vs-card-actions { display: flex; align-items: center; gap: 0.3rem; }
+.vs-select { font-size: 0.68rem; font-weight: 600; padding: 0.25rem 0.55rem; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.3); background-color: rgba(255, 255, 255, 0.06); color: #fff; display: inline-flex; align-items: center; gap: 0.2rem; white-space: nowrap; }
+.vs-select[aria-pressed="true"] { border-color: #ffd36e; color: #ffd36e; background-color: rgba(255, 211, 110, 0.12); }
+.assistant-orb-vs { overflow: hidden; }
+.assistant-orb-vs .vs-cards { overflow-y: auto; flex: 1 1 0; overscroll-behavior: contain; padding-bottom: 0.5rem; }
+.vs-card-text { text-align: left; }
+.vs-card-text strong, .vs-card-desc, .vs-card-badge { text-align: left; }
+.assistant-orb-vs h2 { font-size: 0.82rem; line-height: 1.1; padding-right: 2rem; }

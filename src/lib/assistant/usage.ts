@@ -5,9 +5,9 @@
 // billing infrastructure yet to gate it properly, so it ships free with a
 // hard cap instead.
 
-// Production allowance is 20. `next dev` (NODE_ENV "development") gets 1000 so local testing does not run dry;
-// deployed builds (including Vercel previews) and tests run with NODE_ENV "production"/"test" and keep 20.
-export const ASSISTANT_FREE_CAP = process.env.NODE_ENV === "development" ? 1000 : 20;
+// The 20-action production limit is lifted for now: every environment gets the same generous 1000-action allowance
+// per rolling period (a cost safeguard, not a product limit). Restore a lower production value here when billing exists.
+export const ASSISTANT_FREE_CAP = 1000;
 const PERIOD_DAYS = 30;
 
 export type AssistantUsageRow = {

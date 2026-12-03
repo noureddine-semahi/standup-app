@@ -33,7 +33,7 @@ import ThemeToggle from "@/components/ThemeToggle";
 import LanguageToggle from "@/components/LanguageToggle";
 import LogoutSwitch, { LogoutConfirmModal } from "@/components/LogoutSwitch";
 import Avatar from "@/components/Avatar";
-import StanHeaderButton from "@/components/StanHeaderButton";
+import HeaderFlipCapsule from "@/components/HeaderFlipCapsule";
 import { MoreHorizontal, Bell, LayoutDashboard, Users, CheckCircle2, Sun, Calendar, Wrench, TrendingUp, Info, HelpCircle, Mail, Wallet } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import type { TranslationKey } from "@/lib/i18n/en";
@@ -189,6 +189,8 @@ export default function Header() {
   // hamburgerDesktopRef and race against the button's own toggle.
   const hamburgerDesktopRef = useRef<HTMLDivElement>(null);
   const hamburgerMobileBtnRef = useRef<HTMLButtonElement>(null);
+  // The visible circular hamburger on phones (a second trigger for the same menu as the logo button).
+  const hamburgerMobileIconRef = useRef<HTMLButtonElement>(null);
   // ROOT CAUSE (mobile hamburger nav bug): the mousedown-based outside-
   // click effect below is a single document-wide listener -- it was
   // written assuming only the NEW desktop dropdown needed it ("the
@@ -421,7 +423,7 @@ export default function Header() {
     function handleClickOutside(e: MouseEvent) {
       const target = e.target as Node;
       const insideDesktop = hamburgerDesktopRef.current?.contains(target) ?? false;
-      const insideMobileBtn = hamburgerMobileBtnRef.current?.contains(target) ?? false;
+      const insideMobileBtn = (hamburgerMobileBtnRef.current?.contains(target) ?? false) || (hamburgerMobileIconRef.current?.contains(target) ?? false);
       const insideMobilePanel = mobileMenuPanelRef.current?.contains(target) ?? false;
       if (!insideDesktop && !insideMobileBtn && !insideMobilePanel) setMenuOpen(false);
     }
@@ -1332,10 +1334,7 @@ export default function Header() {
             present at once. */}
         {/* Center capsule: the clock and Stan Ding as two equal inner capsules inside one shared outer capsule. */}
         {user && (
-          <div className="header-center-capsule">
-            {headerDateTime()}
-            <StanHeaderButton />
-          </div>
+          <HeaderFlipCapsule clock={headerDateTime()} />
         )}
 
         {/* Hamburger + Bell + (logged-out only) More + Profile grouped
@@ -1408,6 +1407,21 @@ export default function Header() {
             now instead of sharing it with two other controls. Hidden
             above the mobile breakpoint — see .nav-mobile-trigger. */}
         <div className="nav-mobile-trigger">
+          {!loading && user && (
+            <button
+              type="button"
+              ref={hamburgerMobileIconRef}
+              className="hamburger-btn header-metal-control hdr-mobile-burger"
+              aria-label={menuOpen ? t("nav.closeMenu") : t("nav.openMenu")}
+              aria-expanded={menuOpen}
+              aria-controls="mobile-menu-panel"
+              onClick={() => toggleMenu("menu")}
+            >
+              <span className="hamburger-line" />
+              <span className="hamburger-line" />
+              <span className="hamburger-line" />
+            </button>
+          )}
           {!loading && profileMenu("mobile")}
           {!loading && notificationBell("mobile")}
         </div>

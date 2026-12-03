@@ -10,6 +10,8 @@ import AssistantPanel from "@/components/AssistantPanel";
 
 type AssistantContextValue = {
   openAssistant: () => void;
+  /** True while the circular Assistant is showing (the header capsule stops rotating then). */
+  isOpen: boolean;
   subscribeToActions: (fn: () => void) => () => void;
 };
 
@@ -34,7 +36,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
     listeners.current.forEach((fn) => fn());
   }, []);
 
-  const value = useMemo(() => ({ openAssistant, subscribeToActions }), [openAssistant, subscribeToActions]);
+  const value = useMemo(() => ({ openAssistant, subscribeToActions, isOpen: open }), [openAssistant, subscribeToActions, open]);
 
   return (
     <AssistantContext.Provider value={value}>
@@ -44,7 +46,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   );
 }
 
-const NO_ASSISTANT: AssistantContextValue = { openAssistant: () => {}, subscribeToActions: () => () => {} };
+const NO_ASSISTANT: AssistantContextValue = { openAssistant: () => {}, subscribeToActions: () => () => {}, isOpen: false };
 
 /** Outside a provider (e.g. an isolated component test) this is a harmless no-op. */
 export function useAssistant() {

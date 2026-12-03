@@ -18054,3 +18054,83 @@ button.status-chip-trigger[aria-expanded="true"] {
   .app-header .header-center-capsule .standup-header-datetime-divider { margin: 4px 3px; }
   .app-header .header-center-capsule .standup-header-datetime-time { font-size: 7.5px; }
 }
+
+/* ==========================================================================
+   STAN-ACCESS-03: phone header = ONE dual-faced capsule (clock <-> Stan Ding).
+   Desktop is untouched: the flip wrappers are display:contents there, so Clock and Stan stay side by side.
+   ========================================================================== */
+.hcc-flip, .hcc-face { display: contents; }
+.stan-header-text { display: inline-flex; flex-direction: column; align-items: flex-start; line-height: 1.1; }
+.stan-header-sub { display: none; }
+.sr-only-focusable { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sr-only-focusable:focus-visible { width: auto; height: auto; clip: auto; left: 0; bottom: -22px; z-index: 5; padding: 2px 8px; border-radius: 999px; font-size: 11px; color: #fff; background-color: #1b2236; border: 1px solid #7a6cff; }
+
+@media (max-width: 760px) {
+  .app-header .header-center-capsule {
+    --hcc-w: clamp(84px, 27vw, 112px);
+    display: block;
+    grid-template-columns: none;
+    perspective: 600px;
+    padding: 3px;
+    border-width: 1.5px;
+    /* the outer rim never turns; only its glow eases between the two faces' accents */
+    box-shadow: 0 0 12px rgba(25, 195, 255, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    transition: box-shadow 700ms ease;
+  }
+  .app-header .header-center-capsule[data-face="stan"] {
+    box-shadow: 0 0 12px rgba(167, 139, 250, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
+  .app-header .hcc-flip {
+    display: grid;
+    width: var(--hcc-w);
+    height: var(--cap-in);
+    transform-style: preserve-3d;
+    transition: transform 700ms cubic-bezier(0.45, 0.05, 0.25, 1);
+    will-change: transform;
+  }
+  .app-header .header-center-capsule[data-face="stan"] .hcc-flip { transform: rotateX(180deg); }
+  .app-header .hcc-face {
+    display: block;
+    grid-area: 1 / 1;
+    min-width: 0;
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
+  }
+  .app-header .hcc-face-stan { transform: rotateX(180deg); }
+  .app-header .hcc-face-clock { cursor: pointer; }
+  .app-header .hcc-face > .standup-header-datetime,
+  .app-header .hcc-face > .stan-header-btn {
+    width: 100%;
+    height: 100%;
+    padding: 0 clamp(3px, 1.4vw, 7px);
+  }
+  .app-header .hcc-face-stan > .stan-header-btn { justify-content: center; gap: 4px; }
+  .app-header .header-center-capsule .stan-header-btn .stan-mascot { height: 30px !important; width: 24px !important; margin: 0; }
+  .app-header .header-center-capsule .stan-header-name { display: block; font-size: clamp(9px, 2.9vw, 12px); }
+  .app-header .header-center-capsule .stan-header-sub { display: block; font-size: clamp(6px, 1.9vw, 8px); font-weight: 600; opacity: 0.8; letter-spacing: 0.02em; }
+}
+@media (prefers-reduced-motion: reduce) and (max-width: 760px) {
+  /* instant face change instead of the 3D turn */
+  .app-header .hcc-flip, .app-header .header-center-capsule { transition: none; }
+  .app-header .header-center-capsule[data-face="stan"] .hcc-flip { transform: none; }
+  .app-header .hcc-face-stan { transform: none; visibility: hidden; }
+  .app-header .header-center-capsule[data-face="stan"] .hcc-face-stan { visibility: visible; }
+  .app-header .header-center-capsule[data-face="stan"] .hcc-face-clock { visibility: hidden; }
+}
+
+/* Phones: the logo scales with the screen so the capsule, a visible circular hamburger, the profile and the bell all fit. */
+.hdr-mobile-burger { display: none; }
+@media (max-width: 760px) {
+  .app-header .brand-oversized.brand-mobile-only { width: clamp(104px, 33vw, 173px); }
+  .app-header .brand-oversized.brand-mobile-only .brand-logo { height: calc(clamp(104px, 33vw, 173px) / 2.786); top: 2px; }
+  .nav-mobile-trigger { gap: 4px; }
+  .nav-mobile-trigger .hdr-mobile-burger {
+    display: flex;
+    width: var(--hdr-p);
+    height: var(--hdr-p);
+    border-radius: 50%;
+    gap: 3.5px;
+    margin-right: 4px;
+  }
+  .nav-mobile-trigger .hdr-mobile-burger .hamburger-line { width: 45%; }
+}

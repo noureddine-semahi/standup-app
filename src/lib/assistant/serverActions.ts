@@ -203,6 +203,33 @@ async function cancelOrphanedReschedulesAction(supabase: SupabaseClient, userId:
   }
 }
 
+/**
+ * The review side effect shared by every action that settles a task: set reviewed_at, log it, and award the awareness bonus once per plan.
+ * Does nothing for a task that is already reviewed.
+ */
+async function markGoalReviewed(supabase: SupabaseClient, userId: string, goal: { id: string; plan_id: string; reviewed_at: string | null }) {
+  if (goal.reviewed_at) return;
+  const { error: reviewErr } = await supabase
+    .from("goals")
+    .update({ reviewed_at: new Date().toISOString() })
+    .eq("id", goal.id);
+  if (reviewErr) throw reviewErr;
+  await logGoalEvent(supabase, userId, goal.id, "reviewed", "Marked as reviewed");
+
+  const { data: plan } = await supabase
+    .from("daily_plans")
+    .select("id, reviewed_at, awareness_awarded")
+    .eq("id", goal.plan_id)
+    .maybeSingle();
+  if (plan && !plan.reviewed_at && !plan.awareness_awarded) {
+    try {
+      await supabase.rpc("award_awareness_points", { p_plan_id: plan.id, p_points: 5 });
+    } catch {
+      // Non-fatal — same as the client-side flow, retried on the next review action.
+    }
+  }
+}
+
 export async function updateGoalStatusAction(
   supabase: SupabaseClient,
   userId: string,
@@ -243,27 +270,7 @@ export async function updateGoalStatusAction(
   // and (once, per plan) awards the awareness bonus — skipping this would
   // leave the goal stuck "pending review" and block closing the day even
   // though the assistant just handled it.
-  if (!goal.reviewed_at) {
-    const { error: reviewErr } = await supabase
-      .from("goals")
-      .update({ reviewed_at: new Date().toISOString() })
-      .eq("id", goalId);
-    if (reviewErr) throw reviewErr;
-    await logGoalEvent(supabase, userId, goalId, "reviewed", "Marked as reviewed");
-
-    const { data: plan } = await supabase
-      .from("daily_plans")
-      .select("id, reviewed_at, awareness_awarded")
-      .eq("id", goal.plan_id)
-      .maybeSingle();
-    if (plan && !plan.reviewed_at && !plan.awareness_awarded) {
-      try {
-        await supabase.rpc("award_awareness_points", { p_plan_id: plan.id, p_points: 5 });
-      } catch {
-        // Non-fatal — same as the client-side flow, retried on the next review action.
-      }
-    }
-  }
+  await markGoalReviewed(supabase, userId, goal);
 
   const { error: statusErr } = await supabase.from("goals").update({ status }).eq("id", goalId);
   if (statusErr) throw statusErr;
@@ -300,11 +307,13 @@ export async function rescheduleGoalAction(
 ) {
   const { data: goal, error: goalErr } = await supabase
     .from("goals")
-    .select("id, title, details, priority")
+    .select("id, plan_id, reviewed_at, title, details, priority")
     .eq("id", goalId)
     .single();
   if (goalErr) throw goalErr;
 
+  // Rescheduling is a decision about the task, so it counts as reviewing it (on the page a status is always chosen first).
+  await markGoalReviewed(supabase, userId, goal);
   const { error: statusErr } = await supabase.from("goals").update({ status: "postponed" }).eq("id", goalId);
   if (statusErr) throw statusErr;
 
@@ -709,7 +718,8 @@ export async function closeDayAction(supabase: SupabaseClient, userId: string, t
     handedOff = new Set((assigns ?? []).filter((a: any) => a.assignment_type === "exclusive" && a.status === "accepted").map((a: any) => a.assigner_goal_id));
   }
   const reviewable = list.filter((g) => !handedOff.has(g.id));
-  const pending = reviewable.filter((g) => !g.reviewed_at);
+  // A rescheduled (postponed) task has had its decision made even if an older reschedule never stamped reviewed_at.
+  const pending = reviewable.filter((g) => !g.reviewed_at && g.status !== "postponed");
   const inProgress = reviewable.filter((g) => g.status === "in_progress");
   const names = (xs: { title: string }[]) => xs.slice(0, 5).map((g) => `"${g.title}"`).join(", ") + (xs.length > 5 ? ` and ${xs.length - 5} more` : "");
   if (list.length > 0 && pending.length > 0) throw new Error(`Review every task before closing the day. Still needs a status: ${names(pending)}.`);

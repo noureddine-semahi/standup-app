@@ -419,3 +419,97 @@ export async function removeGoalAction(supabase: SupabaseClient, _userId: string
 
   return { title: goal.title as string };
 }
+
+
+type ChecklistRow = { id: string; text: string; is_checked?: boolean; status?: string };
+
+/**
+ * Finds which existing checklist rows a spoken item refers to: an exact
+ * (case-insensitive) match wins, otherwise a unique row containing the words
+ * ("berries" -> "3 bags of frozen berries"). Ambiguous or unknown names go to
+ * `unmatched` so the caller can say so instead of guessing.
+ */
+export function matchChecklistItems(rows: ChecklistRow[], wanted: string[]) {
+  const matched = new Map<string, ChecklistRow>();
+  const unmatched: string[] = [];
+  const ambiguous: { name: string; options: string[] }[] = [];
+  for (const w of wanted) {
+    const key = w.trim().toLowerCase();
+    if (!key) continue;
+    const exact = rows.filter((r) => r.text.trim().toLowerCase() === key);
+    const contains = rows.filter((r) => r.text.toLowerCase().includes(key));
+    const hit = exact.length > 0 ? exact : contains.length === 1 ? contains : [];
+    if (hit.length === 0) {
+      if (contains.length > 1) ambiguous.push({ name: w, options: contains.map((r) => r.text) });
+      else unmatched.push(w);
+    }
+    for (const r of hit) matched.set(r.id, r);
+  }
+  return { rows: [...matched.values()], unmatched, ambiguous };
+}
+
+export type EditChecklistParams = {
+  goalId: string;
+  action: "check" | "missing" | "uncheck" | "remove" | "add";
+  items?: unknown;
+  all?: boolean;
+};
+
+/**
+ * Checks, unchecks, removes or adds checklist items on an existing goal.
+ * Items are named by their text (the model never sees row ids).
+ */
+export async function editChecklistAction(supabase: SupabaseClient, userId: string, params: EditChecklistParams) {
+  const { data: goal, error: goalErr } = await supabase.from("goals").select("id, title").eq("id", params.goalId).single();
+  if (goalErr) throw goalErr;
+  const title = goal.title as string;
+  const named = normalizeItemList(params.items);
+
+  const { data: existing, error: listErr } = await supabase
+    .from("goal_checklist_items")
+    .select("id, text, is_checked, status, position")
+    .eq("goal_id", params.goalId)
+    .order("position", { ascending: true });
+  if (listErr) throw listErr;
+  const rows = (existing ?? []) as (ChecklistRow & { position: number })[];
+
+  if (params.action === "add") {
+    const have = new Set(rows.map((r) => r.text.trim().toLowerCase()));
+    const fresh = named.filter((t) => !have.has(t.toLowerCase()));
+    if (fresh.length === 0) return { title, action: params.action, changed: [] as string[], unmatched: named, ambiguous: [] as { name: string; options: string[] }[] };
+    const start = rows.reduce((m, r) => Math.max(m, r.position), -1) + 1;
+    const { error } = await supabase
+      .from("goal_checklist_items")
+      .insert(fresh.map((text, i) => ({ user_id: userId, goal_id: params.goalId, text, position: start + i })));
+    if (error) throw error;
+    return { title, action: params.action, changed: fresh, unmatched: [] as string[], ambiguous: [] as { name: string; options: string[] }[] };
+  }
+
+  let target: ChecklistRow[];
+  let unmatched: string[] = [];
+  let ambiguous: { name: string; options: string[] }[] = [];
+  if (params.all && named.length === 0) {
+    target = rows;
+  } else {
+    const m = matchChecklistItems(rows, named);
+    target = m.rows;
+    unmatched = m.unmatched;
+    ambiguous = m.ambiguous;
+  }
+  if (target.length === 0) return { title, action: params.action, changed: [] as string[], unmatched, ambiguous };
+
+  const ids = target.map((r) => r.id);
+  if (params.action === "remove") {
+    const { error } = await supabase.from("goal_checklist_items").delete().in("id", ids);
+    if (error) throw error;
+  } else {
+    // Write status and is_checked together (the DB keeps is_checked = status is 'completed').
+    const status = params.action === "check" ? "completed" : params.action === "missing" ? "missing" : "pending";
+    const { error } = await supabase
+      .from("goal_checklist_items")
+      .update({ status, is_checked: status === "completed" })
+      .in("id", ids);
+    if (error) throw error;
+  }
+  return { title, action: params.action, changed: target.map((r) => r.text), unmatched, ambiguous };
+}

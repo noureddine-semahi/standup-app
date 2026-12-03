@@ -9,9 +9,27 @@ import {
   rescheduleGoalAction,
   moveGoalToBacklogAction,
   removeGoalAction,
+  editChecklistAction,
 } from "@/lib/assistant/serverActions";
 
-type GoalContext = { id: string; title: string; status: string };
+type GoalContext = { id: string; title: string; status: string; checklist?: { text: string; status: string }[] };
+
+// Attaches each goal's checklist (text + checked) so the model can resolve "check off the milk".
+async function withChecklists(supabase: SupabaseClient, goals: GoalContext[]): Promise<GoalContext[]> {
+  if (goals.length === 0) return goals;
+  const { data } = await supabase
+    .from("goal_checklist_items")
+    .select("goal_id, text, is_checked, status, position")
+    .in("goal_id", goals.map((g) => g.id))
+    .order("position", { ascending: true });
+  const byGoal = new Map<string, { text: string; status: string }[]>();
+  for (const r of (data ?? []) as any[]) {
+    const list = byGoal.get(r.goal_id) ?? [];
+    list.push({ text: r.text, status: r.status ?? (r.is_checked ? "completed" : "pending") });
+    byGoal.set(r.goal_id, list);
+  }
+  return goals.map((g) => (byGoal.has(g.id) ? { ...g, checklist: byGoal.get(g.id) } : g));
+}
 type ToolCall = { name: string; input: Record<string, any> };
 
 /** Actually applies a tool call and returns its human-readable result. Shared by the normal (LLM-decided) path and the confirmed-delete path, since remove_goal never executes straight off a model decision — see the confirmation flow below. */
@@ -55,6 +73,27 @@ async function executeAction(supabase: SupabaseClient, userId: string, todayISO:
   if (toolUse.name === "move_goal_to_backlog") {
     const result = await moveGoalToBacklogAction(supabase, userId, toolUse.input.goal_id);
     return `Moved "${result.title}" to your Backlog.`;
+  }
+  if (toolUse.name === "edit_checklist") {
+    const result = await editChecklistAction(supabase, userId, {
+      goalId: toolUse.input.goal_id,
+      action: toolUse.input.action,
+      items: toolUse.input.items,
+      all: toolUse.input.all === true,
+    });
+    const list = (xs: string[]) => xs.map((x) => `"${x}"`).join(", ");
+    // An ambiguous name is a question for the user, not a guess: nothing is changed for it.
+    const askWhich = result.ambiguous
+      .map((a) => `"${a.name}" matches ${a.options.map((o) => `"${o}"`).join(" and ")} -- which one?`)
+      .join(" ");
+    if (result.changed.length === 0) {
+      const notFound = result.unmatched.length ? `I couldn't find ${list(result.unmatched)} on "${result.title}"'s checklist. ` : "";
+      return `${notFound}${askWhich}`.trim() || `Nothing to change on "${result.title}"'s checklist.`;
+    }
+    const verb = { check: "Checked off", missing: "Marked missing", uncheck: "Unchecked", remove: "Removed", add: "Added" }[result.action as "check" | "missing" | "uncheck" | "remove" | "add"];
+    const prep = result.action === "add" ? "to" : result.action === "remove" ? "from" : "on";
+    const miss = result.unmatched.length ? ` Couldn't find ${list(result.unmatched)}.` : "";
+    return `${verb} ${list(result.changed)} ${prep} "${result.title}".${miss}${askWhich ? ` ${askWhich}` : ""}`;
   }
   if (toolUse.name === "remove_goal") {
     const result = await removeGoalAction(supabase, userId, toolUse.input.goal_id);
@@ -109,6 +148,8 @@ export async function POST(req: NextRequest) {
     todayISO?: string;
     tomorrowISO?: string;
     confirmedAction?: ToolCall;
+    // The previous exchange, sent only when the assistant's last reply was a question, so a short answer ("the cottage one") has context.
+    history?: { user?: unknown; assistant?: unknown };
   };
   try {
     body = await req.json();
@@ -187,8 +228,14 @@ export async function POST(req: NextRequest) {
       : Promise.resolve({ data: [] as GoalContext[] }),
   ]);
 
-  const todayGoals = (todayGoalsRes.data ?? []) as GoalContext[];
-  const tomorrowGoals = (tomorrowGoalsRes.data ?? []) as GoalContext[];
+  const [todayGoals, tomorrowGoals] = await Promise.all([
+    withChecklists(supabase, (todayGoalsRes.data ?? []) as GoalContext[]),
+    withChecklists(supabase, (tomorrowGoalsRes.data ?? []) as GoalContext[]),
+  ]);
+
+  const clip = (v: unknown) => (typeof v === "string" ? v.replace(/s+/g, " ").trim().slice(0, 600) : "");
+  const prevUser = clip(body.history?.user);
+  const prevAssistant = clip(body.history?.assistant);
 
   const systemPrompt = [
     `Today's date is ${todayISO}. Tomorrow is ${tomorrowISO}.`,
@@ -199,6 +246,11 @@ export async function POST(req: NextRequest) {
     `If marking a goal "blocked" and the user hasn't given a reason, ask for one in plain text instead of calling the tool.`,
     `Use remove_goal only when the user explicitly asks to remove/delete/get rid of a goal entirely. Use move_goal_to_backlog when they say they're not sure they'll get to it, want to postpone deciding, or want to unschedule it without deleting it.`,
     `When the request includes a list of things (shopping, packing, steps) alongside a task, keep the goal title short and pass the list as checklist_items — never cram the list into the title. A checklist needs a day, so if none is given use today, not the Backlog.`,
+    `Goals may include a "checklist". Each checklist item has a status: pending, completed or missing. To check off, mark missing (couldn't find it / out of stock), uncheck, remove or add items on an existing goal, call edit_checklist with that goal's id and the item names; to finish the whole goal use update_goal_status instead.`,
+    `If a request is ambiguous (several goals or checklist items could match), don't guess: ask one short question that names the options, e.g. 'Do you mean "Cottage Cheese" or "Fat free Cheese"?'.`,
+    ...(prevUser && prevAssistant
+      ? [`Earlier the user asked: "${prevUser}" and you replied: "${prevAssistant}". Their new message is most likely the answer to that question: combine the two and act on the original request.`]
+      : []),
     `Keep any plain-text reply short — one or two sentences.`,
   ].join("\n");
 

@@ -9,7 +9,7 @@
  * There are NO dedicated listening / thinking / acting / error expression frames;
  * those states reuse frame 0 with CSS motion (tilt, sway, glow, "?" bubble).
  */
-export type StanState = "idle" | "greeting" | "listening" | "thinking" | "acting" | "success" | "error";
+export type StanState = "idle" | "greeting" | "listening" | "thinking" | "acting" | "success" | "error" | "speaking";
 
 export const STAN_SPRITE = { src: "/stan/stan-sprite.webp", frames: 8, cellW: 228, cellH: 288 } as const;
 

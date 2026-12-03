@@ -18134,3 +18134,35 @@ button.status-chip-trigger[aria-expanded="true"] {
   }
   .nav-mobile-trigger .hdr-mobile-burger .hamburger-line { width: 45%; }
 }
+
+/* STAN-VOICE-01: Stan speaking. Driven by real Speech Synthesis events only (data-speaking / state="speaking"). */
+.stan-mascot[data-state="speaking"] .stan-mascot-body { animation: stan-talk 0.8s ease-in-out infinite; }
+.stan-mascot[data-state="speaking"] .stan-mascot-sprite { filter: drop-shadow(0 0 8px rgba(255, 214, 120, 0.55)); }
+@keyframes stan-talk { 0%, 100% { transform: translateY(0) scale(1); } 30% { transform: translateY(-1.6%) scale(1.015); } 60% { transform: translateY(0.4%) rotate(-1.2deg); } }
+/* The multicolour ring keeps turning smoothly for as long as speech is really playing. */
+.assistant-orb[data-speaking="true"]:not([data-state="thinking"]):not([data-state="acting"]) .assistant-orb-ring,
+.assistant-orb[data-speaking="true"]:not([data-state="thinking"]):not([data-state="acting"]) .assistant-orb-glow {
+  animation: assistant-orb-spin 4.5s linear infinite;
+}
+.assistant-orb[data-speaking="true"]:not([data-state="thinking"]):not([data-state="acting"]) .assistant-orb-glow { opacity: 0.55; }
+.assistant-orb[data-speaking="true"] .assistant-orb-head .assistant-orb-status::before { background-color: #ffd36e; }
+.assistant-orb-voice {
+  position: absolute;
+  top: 13%;
+  left: 21%;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.8);
+  background-color: rgba(255, 255, 255, 0.1);
+}
+.assistant-orb-voice--replay { left: calc(21% + 34px); }
+.assistant-orb-voice:hover:not(:disabled) { background-color: rgba(255, 255, 255, 0.2); color: #fff; }
+.assistant-orb-voice:disabled { opacity: 0.35; }
+.assistant-orb-voice[aria-pressed="true"] { color: #ffd36e; }
+.assistant-orb-actions { display: flex; align-items: center; justify-content: center; gap: 0.5rem; width: 100%; flex-shrink: 0; }
+.assistant-orb-actions .assistant-orb-send { min-width: 0; flex: 0 1 55%; }
+.assistant-orb-voice--inline, .assistant-orb-voice--inline.assistant-orb-voice--replay { position: static; flex-shrink: 0; }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { computeUsageState, hasUsesRemaining, remainingUses, ASSISTANT_FREE_CAP } from "@/lib/assistant/usage";
 import { getActiveProvider, getProviderApiKeyEnvVar, callProvider } from "@/lib/assistant/providers";
+import { normalizeItemList } from "@/lib/assistant/scanList";
 import {
   addGoalAction,
   updateGoalStatusAction,
@@ -16,15 +17,19 @@ type ToolCall = { name: string; input: Record<string, any> };
 /** Actually applies a tool call and returns its human-readable result. Shared by the normal (LLM-decided) path and the confirmed-delete path, since remove_goal never executes straight off a model decision — see the confirmation flow below. */
 async function executeAction(supabase: SupabaseClient, userId: string, todayISO: string, toolUse: ToolCall): Promise<string> {
   if (toolUse.name === "add_goal") {
+    const hasChecklist = normalizeItemList(toolUse.input.checklist_items).length > 0;
+    // The Backlog can't hold a checklist, so a goal with a list and no day goes on today.
+    const dateISO: string | null = toolUse.input.date_iso ?? (hasChecklist ? todayISO : null);
     const result = await addGoalAction(supabase, userId, {
       title: toolUse.input.title,
       details: toolUse.input.details,
       priority: toolUse.input.priority,
-      dateISO: toolUse.input.date_iso ?? null,
+      dateISO,
+      checklistItems: toolUse.input.checklist_items,
     });
-    return result.kind === "backlog"
-      ? `Added "${result.goal.title}" to your Backlog.`
-      : `Added "${result.goal.title}" to ${result.dateISO}.`;
+    if (result.kind === "backlog") return `Added "${result.goal.title}" to your Backlog.`;
+    const withList = result.checklistCount > 0 ? ` with ${result.checklistCount} checklist item${result.checklistCount === 1 ? "" : "s"}` : "";
+    return `Added "${result.goal.title}" to ${result.dateISO}${withList}.`;
   }
   if (toolUse.name === "update_goal_status") {
     const result = await updateGoalStatusAction(
@@ -193,6 +198,7 @@ export async function POST(req: NextRequest) {
     `If the user's request to update/reschedule/move a goal doesn't clearly match exactly one goal from the lists above, don't guess — reply with plain text asking which goal they mean, and don't call a tool.`,
     `If marking a goal "blocked" and the user hasn't given a reason, ask for one in plain text instead of calling the tool.`,
     `Use remove_goal only when the user explicitly asks to remove/delete/get rid of a goal entirely. Use move_goal_to_backlog when they say they're not sure they'll get to it, want to postpone deciding, or want to unschedule it without deleting it.`,
+    `When the request includes a list of things (shopping, packing, steps) alongside a task, keep the goal title short and pass the list as checklist_items — never cram the list into the title. A checklist needs a day, so if none is given use today, not the Backlog.`,
     `Keep any plain-text reply short — one or two sentences.`,
   ].join("\n");
 

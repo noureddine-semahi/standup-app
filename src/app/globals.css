@@ -17519,6 +17519,7 @@ body:has(.assistant-orb-backdrop) :not(.assistant-orb-backdrop, .assistant-orb-b
 
 .assistant-orb-close {
   position: absolute;
+  z-index: 2; /* STAN-UI-11: above Stan's raised arm (typing view) and today's task header, which come later in the circle */
   top: 13%;
   right: 21%;
   width: 28px;

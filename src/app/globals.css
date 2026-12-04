@@ -17403,6 +17403,9 @@ button.status-chip-trigger[aria-expanded="true"] {
   /* STAN-ANIM-07C 2B: no backdrop-filter here. A full-screen blur behind an animated mascot was re-blurred on every frame (measured: 15 fps
      with it, 60 fps without, in a software-rendered browser). The scrim is 85% black, so the blur was all but invisible. */
 }
+/* STAN-UI-10: Stan closing himself. The page underneath is usable as soon as the fade starts. */
+.assistant-orb-backdrop--leaving { opacity: 0; pointer-events: none; transition: opacity 300ms ease; }
+@media (prefers-reduced-motion: reduce) { .assistant-orb-backdrop--leaving { transition: none; } }
 /* The page behind the open Assistant is almost fully covered, so its own backdrop blurs are not worth repainting every frame either. */
 body:has(.assistant-orb-backdrop) :not(.assistant-orb-backdrop, .assistant-orb-backdrop *) { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 .assistant-orb {

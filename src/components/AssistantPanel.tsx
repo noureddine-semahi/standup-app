@@ -14,7 +14,7 @@ import { useMouth } from "@/lib/assistant/lipsync";
 import { useStanVoice } from "@/lib/assistant/voice";
 import { useVoiceListener, type ListenIssue } from "@/lib/assistant/recognition";
 import VoiceSettingsPanel from "@/components/VoiceSettingsPanel";
-import VoiceTranscript, { type TranscriptMessage } from "@/components/VoiceTranscript";
+import VoiceTranscript, { newScrollMemory, type TranscriptMessage } from "@/components/VoiceTranscript";
 import TaskPresentation, { type PresentationStatus } from "@/components/TaskPresentation";
 import { isKnockJokeRequest, startKnockJoke, stepKnockJoke, type KnockState } from "@/lib/assistant/knockJoke";
 import { isTodayTasksRequest } from "@/lib/assistant/todayTasksIntent";
@@ -81,6 +81,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
   // The whole conversation (typed and spoken), kept while the Assistant is open so switching modes never loses it.
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const msgId = useRef(0);
+  const scrollMemory = useRef(newScrollMemory()); // the reading place, kept across view switches
   const inFlight = useRef(false); // one request at a time: no duplicate submissions, no repeated task actions
   const lastSubmit = useRef({ text: "", at: 0 });
   const submitRef = useRef<(text: string) => void>(() => {});
@@ -678,6 +679,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     role: m.role,
     text: m.text,
     done: !!m.response?.actionTaken,
+    confirm: !!m.response?.requiresConfirmation && m.response === lastResponse && !error, // still waiting for the tap
     extras: m.response && m.response === lastResponse && !error ? responseExtras(m.response) : undefined,
   }));
   const activity = voice.speaking ? "speaking" : listener.hearing ? "hearing" : listening ? "listening" : "off";
@@ -803,7 +805,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
                   {shownStatus}
                 </p>
               </div>
-              <VoiceTranscript messages={transcript} interim={listener.interim} />
+              <VoiceTranscript messages={transcript} interim={listener.interim} memory={scrollMemory} />
               {notice && (
                 <p className="assistant-orb-notice" role="alert">
                   {notice}
@@ -896,6 +898,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
             messages={transcript}
             className="assistant-orb-output"
             testId="text-transcript"
+            memory={scrollMemory}
             footerKey={`${notice ?? ""}|${error ?? ""}|${lastResponse?.remaining ?? ""}`}
             footer={
               <>

@@ -18198,6 +18198,8 @@ body:has(.assistant-orb-backdrop) :not(.assistant-orb-backdrop, .assistant-orb-b
 .vt-msg--stan .vt-bubble { background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14); border-bottom-left-radius: 4px; }
 .vt-msg--error .vt-bubble { background-color: rgba(220, 38, 38, 0.18); border: 1px solid rgba(248, 113, 113, 0.5); }
 .vt-msg--interim .vt-bubble { opacity: 0.65; font-style: italic; }
+/* a delete waiting for the user's tap keeps its pink wording */
+.vt-msg--confirm .vt-bubble { color: #fecaca; }
 .assistant-orb-notice { font-size: 0.72rem; text-align: center; color: #ffb347; flex-shrink: 0; }
 .assistant-orb-activity { display: flex; align-items: center; justify-content: center; gap: 3px; height: 16px; flex-shrink: 0; }
 .assistant-orb-activity i { width: 3px; height: 4px; border-radius: 2px; background-color: rgba(255, 255, 255, 0.25); display: block; }

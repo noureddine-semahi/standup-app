@@ -2,9 +2,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type * as React from "react";
 import { LanguageProvider } from "@/lib/i18n/LanguageProvider";
 import { AssistantProvider, useAssistant } from "@/components/AssistantProvider";
-import VoiceTranscript, { type TranscriptMessage } from "@/components/VoiceTranscript";
+import VoiceTranscript, { newScrollMemory, type ScrollMemory, type TranscriptMessage } from "@/components/VoiceTranscript";
 
 // STAN-UI-07F: the typing and voice views show the same conversation. Auth, the AI endpoint, speech recognition and the
 // task data are all stubbed: nothing here reaches a real service or spends a credit.
@@ -128,40 +129,113 @@ describe("one conversation in both views (STAN-UI-07F)", () => {
 
 describe("scrolling", () => {
   const msg = (id: number, role: "user" | "stan"): TranscriptMessage => ({ id, role, text: `m${id}` });
-  const base = [msg(1, "user"), msg(2, "stan")];
-  const view = (messages: TranscriptMessage[]) => <LanguageProvider><VoiceTranscript messages={messages} /></LanguageProvider>;
-  /** jsdom has no layout: give the box a 100px window over 500px of content. */
-  function setup() {
-    const r = render(view(base));
-    const el = screen.getByTestId("voice-transcript");
-    let height = 500;
-    Object.defineProperty(el, "clientHeight", { configurable: true, get: () => 100 });
-    Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => height });
-    const readAt = (top: number) => {
-      el.scrollTop = top;
-      fireEvent.scroll(el);
-    };
-    return { el, readAt, show: (m: TranscriptMessage[], h = height) => { height = h; r.rerender(view(m)); } };
+  /** jsdom has no layout: a 100px window; every message is 20px tall unless given a height. */
+  const heights: Record<string, number> = {};
+  const WINDOW = 100;
+  const total = (el: Element) => [...el.querySelectorAll("[data-id]")].reduce((n, m) => n + (heights[m.getAttribute("data-id")!] ?? 20), 0);
+  beforeEach(() => {
+    for (const k of Object.keys(heights)) delete heights[k];
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(WINDOW);
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) { return Math.max(WINDOW, total(this)); });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const id = this.getAttribute("data-id");
+      if (!id) return new DOMRect(0, 0, 100, WINDOW);
+      let y = -this.parentElement!.scrollTop;
+      for (let e = this.previousElementSibling; e; e = e.previousElementSibling) y += heights[e.getAttribute("data-id")!] ?? 20;
+      return new DOMRect(0, y, 100, heights[id] ?? 20);
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+  const view = (messages: TranscriptMessage[], memory?: React.MutableRefObject<ScrollMemory>, key = "a", interim = "") => (
+    <LanguageProvider><VoiceTranscript key={key} testId={key} messages={messages} memory={memory} interim={interim} /></LanguageProvider>
+  );
+  /** Ten 20px messages: 200px of content in a 100px window, end position 100. */
+  const old = Array.from({ length: 10 }, (_, i) => msg(i + 1, i % 2 ? "stan" : "user"));
+  const asked = [...old, msg(11, "user")];
+  const readAt = (top: number, id = "a") => {
+    const el = screen.getByTestId(id);
+    el.scrollTop = top;
+    fireEvent.scroll(el);
+  };
+  const top = (id = "a") => screen.getByTestId(id).scrollTop;
+  // scrollTop is not clamped by jsdom, so "at the end" reads as the full content height
+  it("a sent message is brought into view, and a short reply stays visible at the end", () => {
+    const r = render(view(old));
+    r.rerender(view(asked));
+    expect(top()).toBe(220);
+    r.rerender(view([...asked, msg(12, "stan")]));
+    expect(top()).toBe(240);
+  });
+  it("a reply taller than the window opens at its beginning, and stays there through re-renders and speech", () => {
+    const r = render(view(asked));
+    heights["12"] = 300;
+    const long = [...asked, msg(12, "stan")];
+    r.rerender(view(long));
+    expect(top()).toBe(220 - 14);
+    r.rerender(view([...long]));
+    r.rerender(view(long, undefined, "a", "still talking"));
+    expect(top()).toBe(220 - 14);
+  });
+  it("sending the next message leaves the long reply and goes to the new turn", () => {
+    heights["12"] = 300;
+    const long = [...asked, msg(12, "stan")];
+    const r = render(view(asked));
+    r.rerender(view(long));
+    r.rerender(view([...long, msg(13, "user")]));
+    expect(top()).toBe(540);
+  });
+  it("a reader on older messages is not moved by a new reply, long or short", () => {
+    const r = render(view(asked));
+    readAt(20);
+    heights["12"] = 300;
+    r.rerender(view([...asked, msg(12, "stan")]));
+    r.rerender(view([...asked, msg(12, "stan"), msg(13, "stan")]));
+    expect(top()).toBe(20);
+  });
+  it.each([
+    ["the start of a long reply", null, 206],
+    ["an older message", 30, 30],
+    ["the end", 440, 520],
+  ])("switching views keeps the place: %s", (_name, scrollTo, expected) => {
+    heights["12"] = 300;
+    const long = [...asked, msg(12, "stan")];
+    const memory = { current: newScrollMemory() };
+    const r = render(view(asked, memory));
+    r.rerender(view(long, memory));
+    if (scrollTo !== null) readAt(scrollTo);
+    r.rerender(view(long, memory, "b")); // the other view mounts its own box
+    expect(top("b")).toBe(expected);
+  });
+});
+
+describe("delete confirmation", () => {
+  const confirmReply = { ok: true, json: async () => ({ message: "Delete 'Gym'?", requiresConfirmation: true, confirmAction: { name: "remove_goal", input: { id: "1" } } }) };
+  const pink = () => [...document.querySelectorAll(".vt-msg--confirm .vt-bubble")].map((b) => b.textContent);
+  async function ask() {
+    await open();
+    fetchSpy.mockResolvedValueOnce(confirmReply as never);
+    await say("delete gym", "Delete 'Gym'?");
   }
-  it("follows a new reply when the reader is at or near the end", () => {
-    const { el, readAt, show } = setup();
-    readAt(380); // 20px from the end
-    show([...base, msg(3, "stan")], 600);
-    expect(el.scrollTop).toBe(600);
+  it("is marked in both views while it waits, and Cancel removes the buttons and the mark without a request", async () => {
+    await ask();
+    expect(pink()).toEqual(["Delete 'Gym'?"]);
+    await toVoice();
+    expect(pink()).toEqual(["Delete 'Gym'?"]);
+    await toTyping();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(pink()).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Yes, delete it" })).toBeNull();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
-  it("stays put while the reader is on older messages, including on re-renders with nothing new", () => {
-    const { el, readAt, show } = setup();
-    readAt(50);
-    show([...base]);
-    expect(el.scrollTop).toBe(50);
-    show([...base, msg(3, "stan")], 600);
-    expect(el.scrollTop).toBe(50);
+  it("confirming sends exactly the same tool call once", async () => {
+    await ask();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, delete it" }));
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(fetchSpy.mock.calls[1][1].body).confirmedAction).toEqual({ name: "remove_goal", input: { id: "1" } });
+    await waitFor(() => expect(pink()).toEqual([]));
   });
-  it("returns to the end when the user sends a message of their own", () => {
-    const { el, readAt, show } = setup();
-    readAt(50);
-    show([...base, msg(3, "user")], 600);
-    expect(el.scrollTop).toBe(600);
+  it("has the pink wording in the stylesheet", () => {
+    expect(readFileSync(join(process.cwd(), "src", "app", "globals.css"), "utf8")).toContain(".vt-msg--confirm .vt-bubble { color: #fecaca; }");
   });
 });
 

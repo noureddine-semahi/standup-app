@@ -335,8 +335,11 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     setPendingQuestion(null);
     setInput("");
     setNavigating(message);
+    // Asking for the page already showing must not stack a second copy of it for Back to step through.
+    const here = window.location.pathname + window.location.search;
     startNav(() => {
-      router.push(path);
+      if (here === path) router.replace(path);
+      else router.push(path);
     });
     // Tools / Community only read ?tab= when they first load; tell an already-open one to switch tab.
     if (tab && tab.page === pathname) window.dispatchEvent(new CustomEvent("standup:tab", { detail: tab }));
@@ -346,8 +349,18 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     setInput("");
     setError(null);
     setPendingQuestion(null);
+    // Today's task list covers the conversation: leave it, so the destination or the reply is seen. "Back" means just that.
+    if (presentation) {
+      closePresentation();
+      if (nav.kind === "back") {
+        setLastResponse({ message: t("assistant.nav.back") });
+        return;
+      }
+    }
     if (nav.kind === "back") {
-      if (typeof window !== "undefined" && window.history.length <= 1) {
+      // Where the browser can tell, it also knows when the only earlier page is outside the app.
+      const history = (window as unknown as { navigation?: { canGoBack?: boolean } }).navigation;
+      if (window.history.length <= 1 || history?.canGoBack === false) {
         setLastResponse({ message: t("assistant.nav.noHistory") });
         return;
       }

@@ -18639,3 +18639,34 @@ body:has(.assistant-orb-backdrop) :not(.assistant-orb-backdrop, .assistant-orb-b
   .stan-tap[data-state="speaking"] { scale: 1; }
   .assistant-tasks-list { scroll-behavior: auto; }
 }
+
+/* ==========================================================================
+   STAN-UI-07D: phone layout, the conversation must be readable.
+   Cause: inside the circle Stan was sized for an empty conversation (28% of the circle in voice, 57% when typing). With a
+   reply on screen the fixed parts (Stan, status, input, controls, padding) used almost the whole circle and left the text
+   48-80px (voice) or 14px (typing) to scroll in. Now, once there is something to read, Stan eases down to about 20% of the
+   circle, the padding tightens, and the text area gets the space. Only phones (narrow or short screens, so landscape too); the desktop circle is unchanged. CSS only.
+   ========================================================================== */
+@media (max-width: 600px), (max-height: 600px) {
+  .stan-mascot.stan-orb-mascot { transition: width 0.45s ease, height 0.45s ease; }
+  .assistant-orb-face:has(.vt-msg) .stan-mascot.stan-voice-mascot,
+  .assistant-orb-face:has(.assistant-orb-output .assistant-orb-msg) .stan-mascot.stan-orb-mascot {
+    --stan-h: clamp(54px, calc(var(--orb-size) * 0.2), 96px);
+    height: var(--stan-h) !important;
+    width: calc(var(--stan-h) * 0.7917) !important;
+  }
+  .assistant-orb-face:has(.vt-msg):has(.assistant-orb-vhead) { padding-top: 5%; padding-bottom: 10%; }
+  .assistant-orb-face:has(.assistant-orb-output .assistant-orb-msg):has(.assistant-orb-head) { padding-top: 5%; padding-bottom: 8%; gap: 0.25rem; }
+  /* the last line must clear the soft fade at the bottom edge */
+  .assistant-orb-transcript { padding-bottom: 14px; }
+  .assistant-orb-output {
+    padding-bottom: 16px;
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+  }
+  .assistant-orb-output .assistant-orb-remaining { font-size: 0.62rem; line-height: 1.2; margin-top: 0; }
+  .assistant-orb-transcript, .assistant-orb-output { -webkit-overflow-scrolling: touch; }
+}
+@media (max-width: 600px) and (prefers-reduced-motion: reduce), (max-height: 600px) and (prefers-reduced-motion: reduce) {
+  .stan-mascot.stan-orb-mascot { transition: none; }
+}

@@ -239,7 +239,7 @@ describe("delete confirmation", () => {
     const msg = document.querySelector(".vt-msg--confirm") as HTMLElement;
     expect([...msg.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Yes, delete it", "Cancel"]);
     const css = readFileSync(join(process.cwd(), "src", "app", "globals.css"), "utf8");
-    const block = css.slice(css.indexOf("STAN-UI-07F: a delete waiting"));
+    const block = css.slice(css.indexOf("STAN-UI-07F: a delete waiting"), css.indexOf("STAN-UI-07G"));
     expect(block).toContain("@media (max-width: 600px), (max-height: 600px)");
     expect(block).toMatch(/\.assistant-orb-confirm-row \{ flex-wrap: nowrap;/);
     expect(block).toMatch(/\.vt-msg\.vt-msg--confirm \{[^}]*max-height: 100%/);

@@ -254,10 +254,16 @@ function ImportDialog({ pageDateISO, language, onClose, onImported }: { pageDate
 
           {step === "reading" && (
             <>
-              <p role="status" className="task-import-note">
-                {t("checklist.scanReading")}
-              </p>
-              <button type="button" className="btn standup-metal-btn" onClick={() => (scanToken.current++, setStep("pick"))}>
+              <div className="task-import-reading" role="status">
+                <span className="task-import-spinner" data-testid="task-import-spinner" aria-hidden="true" />
+                <p className="task-import-reading-title">{t("taskImport.reading")}</p>
+                <p className="task-import-note">{t("taskImport.readingHint")}</p>
+                {/* Indeterminate on purpose: nothing reports how far the reading has got. */}
+                <span className="task-import-progress" data-testid="task-import-progress" aria-hidden="true">
+                  <span />
+                </span>
+              </div>
+              <button type="button" className="btn standup-metal-btn" autoFocus onClick={() => (scanToken.current++, setStep("pick"))}>
                 {t("assistant.cancel")}
               </button>
             </>

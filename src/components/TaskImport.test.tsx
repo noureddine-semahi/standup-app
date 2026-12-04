@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { LanguageProvider } from "@/lib/i18n/LanguageProvider";
 import TaskImport from "@/components/TaskImport";
 import { TaskImportError, type ImportDay } from "@/lib/taskImport";
@@ -192,6 +194,89 @@ describe("review and create", () => {
     expect(loadImportDay).toHaveBeenCalledTimes(2);
     fireEvent.click(button("Back"));
     expect(items()).toEqual(["Milk", "Eggs", "Bread"]);
+  });
+});
+
+describe("while the list is being read", () => {
+  const loading = () => [screen.queryByTestId("task-import-spinner"), screen.queryByTestId("task-import-progress"), screen.queryByText("Reading your list…")];
+  const gone = () => expect(loading()).toEqual([null, null, null]);
+  async function startReading() {
+    let settle!: { resolve: (v: string[]) => void; reject: (e: Error) => void };
+    scan.mockReturnValue(new Promise<string[]>((resolve, reject) => (settle = { resolve, reject })));
+    show();
+    fireEvent.click(button("Import from photo"));
+    pickFile();
+    await screen.findByText("Reading your list…");
+    return settle;
+  }
+
+  it("shows a spinner, an indeterminate bar and what is happening, with no percentage", async () => {
+    await startReading();
+    expect(loading().every(Boolean)).toBe(true);
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("Reading your list…Extracting tasks from your image");
+    expect(screen.getByRole("dialog").textContent).not.toMatch(/%/);
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(button("Cancel").disabled).toBe(false);
+    expect(document.activeElement).toBe(button("Cancel"));
+    expect(button("Close").disabled).toBe(false);
+  });
+
+  it("stops on success and shows the review", async () => {
+    const settle = await startReading();
+    await act(async () => settle.resolve(["Milk"]));
+    gone();
+    expect(items()).toEqual(["Milk"]);
+  });
+
+  it.each([
+    ["a failure", "Couldn't read that image. Please try again."],
+    ["a timeout", "This is taking too long. Close other StandUp tabs, refresh, and try again."],
+  ])("stops on %s and says why", async (_name, message) => {
+    const settle = await startReading();
+    await act(async () => settle.reject(new Error(message)));
+    gone();
+    expect(screen.getByRole("alert").textContent).toBe(message);
+    expect(screen.getByTestId("task-import-upload")).toBeTruthy();
+  });
+
+  it("stops when nothing is found", async () => {
+    const settle = await startReading();
+    await act(async () => settle.resolve([]));
+    gone();
+    expect(screen.getByRole("alert").textContent).toMatch(/Couldn't find a list/);
+  });
+
+  it("stops at once on Cancel, and a late answer changes nothing", async () => {
+    const settle = await startReading();
+    fireEvent.click(button("Cancel"));
+    gone();
+    await act(async () => settle.resolve(["Late"]));
+    expect(items()).toEqual([]);
+    expect(screen.getByTestId("task-import-upload")).toBeTruthy();
+  });
+
+  it.each([
+    ["the X", () => fireEvent.click(button("Close"))],
+    ["Escape", () => fireEvent.keyDown(window, { key: "Escape" })],
+  ])("closes with %s, and a late answer does not bring it back", async (_name, dismiss) => {
+    const settle = await startReading();
+    dismiss();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => settle.resolve(["Late"]));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(importTasks).not.toHaveBeenCalled();
+  });
+
+  it("stands still when reduced motion is asked for", () => {
+    const css = readFileSync(join(process.cwd(), "src", "app", "globals.css"), "utf8").replace(/\r\n/g, "\n");
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\n  \.task-import-spinner \{ animation: none; \}\n  \.task-import-progress \{ display: none; \}/);
+  });
+
+  it("is worded in both languages", () => {
+    expect([en["taskImport.reading"], en["taskImport.readingHint"]]).toEqual(["Reading your list…", "Extracting tasks from your image"]);
+    expect(es["taskImport.reading"]).toBeTruthy();
+    expect(es["taskImport.readingHint"]).toBeTruthy();
   });
 });
 

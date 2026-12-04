@@ -2452,6 +2452,8 @@ export const en = {
   "taskImport.upload": "Upload image",
   "taskImport.privacy": "The image you choose is sent to the AI service StandUp uses, to read the list.",
   "taskImport.backToList": "Back to my list",
+  "taskImport.reading": "Reading your list…",
+  "taskImport.readingHint": "Extracting tasks from your image",
   "taskImport.reviewHint": "Check what was read. Edit, reorder, remove or untick anything.",
   "taskImport.selectAll": "Select all ({count} of {total})",
   "taskImport.itemAria": "Item {number}",

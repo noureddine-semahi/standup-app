@@ -2447,6 +2447,8 @@ export const es: Record<keyof typeof en, string> = {
   "taskImport.upload": "Subir imagen",
   "taskImport.privacy": "La imagen que elijas se envía al servicio de IA que usa StandUp para leer la lista.",
   "taskImport.backToList": "Volver a mi lista",
+  "taskImport.reading": "Leyendo tu lista…",
+  "taskImport.readingHint": "Extrayendo las tareas de tu imagen",
   "taskImport.reviewHint": "Revisa lo que se leyó. Edita, reordena, quita o desmarca lo que quieras.",
   "taskImport.selectAll": "Seleccionar todo ({count} de {total})",
   "taskImport.itemAria": "Elemento {number}",

@@ -17145,6 +17145,19 @@ button.status-chip-trigger[aria-expanded="true"] {
 .task-import-icon { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 32px; height: 36px; color: inherit; background-color: rgba(128, 128, 128, 0.12); border: 1px solid rgba(128, 128, 128, 0.3); border-radius: 8px; cursor: pointer; }
 .task-import-icon:disabled { opacity: 0.35; cursor: default; }
 .task-import-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; }
+/* TASK-IMPORT-01D: waiting for the list to be read. Only transforms move, so it stays smooth on phones. */
+.task-import-reading { display: flex; flex-direction: column; align-items: center; gap: 0.45rem; padding: 0.9rem 0.5rem 0.5rem; text-align: center; }
+.task-import-spinner { box-sizing: border-box; width: 44px; height: 44px; margin-bottom: 0.3rem; border: 3px solid rgba(245, 158, 11, 0.22); border-top-color: #f59e0b; border-radius: 50%; animation: task-import-spin 0.9s linear infinite; }
+.task-import-reading-title { margin: 0; font-size: 1rem; font-weight: 800; }
+.task-import-progress { display: block; width: 100%; max-width: 240px; height: 4px; margin-top: 0.45rem; overflow: hidden; background-color: rgba(128, 128, 128, 0.25); border-radius: 999px; }
+.task-import-progress > span { display: block; width: 40%; height: 100%; background-color: #f59e0b; border-radius: inherit; animation: task-import-slide 1.4s ease-in-out infinite; }
+@keyframes task-import-spin { to { transform: rotate(360deg); } }
+@keyframes task-import-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+/* A bar standing still would read as a percentage, so without motion it is left out. */
+@media (prefers-reduced-motion: reduce) {
+  .task-import-spinner { animation: none; }
+  .task-import-progress { display: none; }
+}
 
 .add-flow-backdrop {
   position: fixed;

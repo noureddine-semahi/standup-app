@@ -17,7 +17,8 @@ import {
   savePlanAction,
   submitPlanAction,
 } from "@/lib/assistant/serverActions";
-import { asksForPending, checkAction, describeAction } from "@/lib/assistant/intentGuard";
+import { asksForPending, describeAction } from "@/lib/assistant/intentGuard";
+import { reviewAction } from "@/lib/assistant/actionDetails";
 
 type GoalContext = { id: string; title: string; status: string; priority?: number; time_of_day?: string | null; checklist?: { text: string; status: string }[] };
 
@@ -337,7 +338,8 @@ export async function POST(req: NextRequest) {
   if (toolUse.name === "update_goal_status" && asksForPending(userMessage)) {
     toolUse = { ...toolUse, input: { ...toolUse.input, status: "not_started" } };
   }
-  const verdict = checkAction({
+  const review = reviewAction({
+    todayISO,
     tool: toolUse.name,
     input: toolUse.input,
     message: userMessage,
@@ -345,6 +347,9 @@ export async function POST(req: NextRequest) {
     history: prevUser && prevAssistant ? { user: prevUser, assistant: prevAssistant } : undefined,
     recentGoalId: typeof body.recentGoalId === "string" ? body.recentGoalId : undefined,
   });
+  // Only what survived the review is shown, offered or run.
+  const { verdict } = review;
+  toolUse = { ...toolUse, input: review.input };
   if (verdict === "refuse") {
     return NextResponse.json({
       message: "I haven't changed anything. Tell me what to do and which task, for example: mark \"Gym\" completed.",
@@ -379,7 +384,8 @@ export async function POST(req: NextRequest) {
   // --- Execute the chosen action, then count it against the cap ---
   try {
     const outcome: { unchanged?: true } = {};
-    const resultMessage = await executeAction(supabase, userId, todayISO, tomorrowISO, toolUse, outcome);
+    let resultMessage = await executeAction(supabase, userId, todayISO, tomorrowISO, toolUse, outcome);
+    if (review.leftOpen && !resultMessage.includes("to finish the task")) resultMessage += " The task itself is still open: say \"mark the task completed\" if you want that too.";
     const newUses = usage.uses + 1;
     await supabase.from("profiles").update({ assistant_uses_this_period: newUses }).eq("id", userId);
     return NextResponse.json({ message: resultMessage, actionTaken: toolUse.name, goalId: toolUse.input.goal_id, ...outcome, remaining: remainingUses(newUses) });

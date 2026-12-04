@@ -3,7 +3,7 @@
 // confirm -- it asks for the action, but which task is a guess: nothing happens without a tap.
 // refuse  -- nothing in the message asks for it (a mis-heard word, small talk, a question): nothing happens.
 
-type ToolInput = Record<string, string | number | boolean | string[] | null | undefined>;
+export type ToolInput = Record<string, string | number | boolean | string[] | null | undefined>;
 export type GuardGoal = { id: string; title: string; checklist?: { text: string }[] };
 export type Verdict = "run" | "confirm" | "refuse";
 export type GuardInput = {
@@ -88,6 +88,12 @@ function nameScore(name: string, text: string, said: Set<string>): number {
   return strong * 10 + (hits.length - strong);
 }
 
+/** True when the words include the name, or at least one of its telling words. */
+export function mentions(message: string, name: string): boolean {
+  const text = normalize(message);
+  return nameScore(name, text, new Set(text.split(" ").map(stem))) >= 10;
+}
+
 function scores(goals: GuardGoal[], message: string, withItems: boolean): Map<string, number> {
   const text = normalize(message);
   const said = new Set(text.split(" ").map(stem));
@@ -136,6 +142,17 @@ export function checkAction({ tool, input, message, goals, history, recentGoalId
 
 const STATUS_WORDS: Record<string, string> = { not_started: "not started", in_progress: "in progress" };
 
+function describeEdit(input: ToolInput): string {
+  const parts = [
+    input.title !== undefined && `rename to "${input.title}"`,
+    input.priority !== undefined && `priority P${input.priority}`,
+    input.time_of_day !== undefined && (input.time_of_day ? `time ${input.time_of_day}` : "clear the time"),
+    input.all_day === true && "all day",
+    input.link_url !== undefined && (input.link_url ? `link ${input.link_url}` : "remove the link"),
+  ];
+  return parts.filter(Boolean).join(", ") || "no changes";
+}
+
 /** What a tap would do, in words, so the user can judge it. */
 export function describeAction(tool: string, input: ToolInput, goals: GuardGoal[]): string {
   const title = `"${goals.find((g) => g.id === input.goal_id)?.title ?? "this task"}"`;
@@ -151,7 +168,7 @@ export function describeAction(tool: string, input: ToolInput, goals: GuardGoal[
     case "edit_checklist":
       return `Change the checklist of ${title} (${input.action}${Array.isArray(input.items) && input.items.length ? `: ${input.items.join(", ")}` : input.all ? " all" : ""})${input.complete_goal ? " and complete the task" : ""}?`;
     case "edit_goal":
-      return `Edit ${title}?`;
+      return `Edit ${title} (${describeEdit(input)})?`;
     case "add_goal_note":
       return `Add a note to ${title}?`;
     case "close_day":

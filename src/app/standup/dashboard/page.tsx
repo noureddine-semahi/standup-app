@@ -54,7 +54,7 @@ import PageLoadingState from "@/components/PageLoadingState";
 import PortalDropdownMenu from "@/components/PortalDropdownMenu";
 import { supabase } from "@/lib/supabase/client";
 import { getPriorityMeta } from "@/lib/priorityStyles";
-import { statusLabel, statusChipColors } from "@/lib/goalStatus";
+import { statusLabel, statusChipColors, isGoalReviewed } from "@/lib/goalStatus";
 import StatusIcon from "@/components/StatusIcon";
 import {
   Hourglass, Hand, PartyPopper, TriangleAlert, AlarmClock, Sparkles, Flame,
@@ -605,12 +605,12 @@ export default function DashboardPage() {
     const a = assignedOutByGoalId.get(g.id);
     return !(a?.assignmentType === "exclusive" && a.status === "accepted");
   });
-  const todayPending = todayReviewableGoals.filter((g) => !g.reviewed_at).length;
+  const todayPending = todayReviewableGoals.filter((g) => !isGoalReviewed(g)).length;
   // "Attempted" = reviewed, full stop — the outcome status (completed,
   // blocked, postponed, etc.) never factors into this. Closing the day
   // itself works the same way: it only ever checks reviewed_at, never
   // status, so this mirrors the actual gating rule.
-  const todayReviewed = todayReviewableGoals.filter((g) => !!g.reviewed_at).length;
+  const todayReviewed = todayReviewableGoals.filter(isGoalReviewed).length;
   const todayTotal = todayGoals.length;
   const todayCompleted = todayGoals.filter((g) => g.status === "completed").length;
   const todayPostponed = todayGoals.filter((g) => g.status === "postponed").length;
@@ -672,7 +672,7 @@ export default function DashboardPage() {
     const isExclusive = assignment?.assignmentType === "exclusive" && assignment.status === "accepted";
     const liveRecipientStatus = assignment?.recipientCurrentTask?.terminal.status ?? assignment?.recipientGoalStatus;
     const effectiveStatus = isExclusive && liveRecipientStatus ? liveRecipientStatus : g.status;
-    const reviewed = isExclusive ? true : !!g.reviewed_at;
+    const reviewed = isExclusive ? true : isGoalReviewed(g);
 
     return (
       <Link

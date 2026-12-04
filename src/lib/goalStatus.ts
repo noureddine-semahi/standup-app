@@ -23,6 +23,12 @@ export function statusLabel(status: GoalStatus, t: (key: TranslationKey) => stri
   }
 }
 
+// A task counts as reviewed for closing the day once it has been actioned. Rescheduling is an action even though
+// rescheduleGoalToDate() never stamps reviewed_at.
+export function isGoalReviewed(g: { reviewed_at?: string | null; status: string }) {
+  return !!g.reviewed_at || g.status === "postponed";
+}
+
 export function statusPillClass(status: GoalStatus) {
   switch (status) {
     case "completed": return "bg-emerald-500/15 text-emerald-300 border-emerald-500/30";

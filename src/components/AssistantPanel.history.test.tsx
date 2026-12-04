@@ -234,6 +234,19 @@ describe("delete confirmation", () => {
     expect(JSON.parse(fetchSpy.mock.calls[1][1].body).confirmedAction).toEqual({ name: "remove_goal", input: { id: "1" } });
     await waitFor(() => expect(pink()).toEqual([]));
   });
+  it("on phones, lays the question and both buttons out to fit together, only while waiting", async () => {
+    await ask();
+    const msg = document.querySelector(".vt-msg--confirm") as HTMLElement;
+    expect([...msg.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Yes, delete it", "Cancel"]);
+    const css = readFileSync(join(process.cwd(), "src", "app", "globals.css"), "utf8");
+    const block = css.slice(css.indexOf("STAN-UI-07F: a delete waiting"));
+    expect(block).toContain("@media (max-width: 600px), (max-height: 600px)");
+    expect(block).toMatch(/\.assistant-orb-confirm-row \{ flex-wrap: nowrap;/);
+    expect(block).toMatch(/\.vt-msg\.vt-msg--confirm \{[^}]*max-height: 100%/);
+    // every rule in the block depends on a confirmation being present, so nothing changes otherwise
+    const rules = block.slice(block.indexOf("@media")).split("}").map((r) => r.split("{").at(-2) ?? "").filter((sel) => sel.includes("."));
+    for (const sel of rules) expect(sel).toContain("vt-msg--confirm");
+  });
   it("has the pink wording in the stylesheet", () => {
     expect(readFileSync(join(process.cwd(), "src", "app", "globals.css"), "utf8")).toContain(".vt-msg--confirm .vt-bubble { color: #fecaca; }");
   });

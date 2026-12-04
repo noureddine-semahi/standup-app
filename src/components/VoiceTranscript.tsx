@@ -44,6 +44,8 @@ export default function VoiceTranscript({ messages, interim = "", className = "a
   const placed = useRef(0);
 
   const node = (id: number) => box.current?.querySelector<HTMLElement>(`[data-id="${id}"]`) ?? null;
+  /** A waiting delete confirmation gets the whole window: nothing is reserved above it. */
+  const clearAbove = (m: HTMLElement) => (m.classList.contains("vt-msg--confirm") ? 0 : REPLY_TOP_CLEAR_PX);
   /** A message's top in the scrolling area's own coordinates. */
   const topOf = (el: HTMLElement, m: HTMLElement) => m.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
   function go(place: Place) {
@@ -51,7 +53,7 @@ export default function VoiceTranscript({ messages, interim = "", className = "a
     if (!el) return;
     const m = place.kind === "end" ? null : node(place.id);
     if (!m) el.scrollTop = el.scrollHeight;
-    else if (place.kind === "reply") el.scrollTop = Math.max(0, topOf(el, m) - REPLY_TOP_CLEAR_PX);
+    else if (place.kind === "reply") el.scrollTop = Math.max(0, topOf(el, m) - clearAbove(m));
     else if (place.kind === "own") el.scrollTop = Math.max(0, topOf(el, m) + place.fraction * m.getBoundingClientRect().height);
     placed.current = el.scrollTop;
   }
@@ -72,7 +74,7 @@ export default function VoiceTranscript({ messages, interim = "", className = "a
     if (lastId > mem.current.seenLastId && place.kind === "end" && last && last.role !== "user") {
       const m = node(lastId);
       // Going to the end would push the reply's first line out of view: start at its beginning instead.
-      if (m && topOf(el, m) - REPLY_TOP_CLEAR_PX < el.scrollHeight - el.clientHeight) place = { kind: "reply", id: lastId };
+      if (m && topOf(el, m) - clearAbove(m) < el.scrollHeight - el.clientHeight) place = { kind: "reply", id: lastId };
     }
     mem.current = { place, seenUserId: lastUserId, seenLastId: lastId };
     if (mounting || place.kind === "end" || place !== before) go(place);

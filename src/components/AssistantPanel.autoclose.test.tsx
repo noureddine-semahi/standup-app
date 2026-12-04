@@ -268,7 +268,7 @@ describe("never closes by itself", () => {
 });
 
 describe("goodbye", () => {
-  it.each(["Bye Stan", "Goodbye Stan.", "See you later, Stan."])("typed: %s", async (command) => {
+  it.each(["Bye Stan", "Goodbye Stan.", "See you later, Stan.", "Bye", "Goodbye!", "Bye Ding", "biding", "bystand"])("typed: %s", async (command) => {
     await open();
     await type(command);
     expect(turns()).toEqual([command, "Bye for now. See you soon."]);
@@ -282,7 +282,7 @@ describe("goodbye", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it.each(["bye Stan", "goodbye Stan", "see you later Stan"])("spoken: %s", async (command) => {
+  it.each(["bye Stan", "goodbye Stan", "see you later Stan", "bye", "bye Ding", "biding", "bystand"])("spoken: %s", async (command) => {
     await open({ voice: true });
     await say(command);
     expect(spoken.at(-1)!.text).toMatch(/Bye for now|See you soon/);
@@ -295,9 +295,9 @@ describe("goodbye", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("recognises only a goodbye said to Stan", () => {
-    for (const yes of ["bye stan", "BYE, STAN!", "Good bye Stan", "Bye-bye Stan", "Okay, goodbye Stan.", "Stan, goodbye", "see ya later stan", "goodbye Stan Ding"]) expect(isFarewell(yes), yes).toBe(true);
-    for (const no of ["bye", "goodbye", "see you later", "stan", "say goodbye to Stan", "add a goal: bye Stan party", "goodbye Stanley", "bye Stan and open my calendar", "don't say bye Stan"]) expect(isFarewell(no), no).toBe(false);
+  it("recognises a goodbye only when it is the whole message", () => {
+    for (const yes of ["bye stan", "BYE, STAN!", "Good bye Stan", "Bye-bye Stan", "Okay, goodbye Stan.", "Stan, goodbye", "see ya later stan", "goodbye Stan Ding", "bye", "Bye.", "bye bye", "Bye-bye!", "goodbye", "see you later", "okay bye", "bye for now", "bye Ding", "Biding.", "Bystand", "by Stan", "buy Stan", "adiós", "Adiós, Stan", "hasta luego"]) expect(isFarewell(yes), yes).toBe(true);
+    for (const no of ["stan", "ding", "by", "buy milk", "biding my time", "add bye bye to the list", "bystander", "say goodbye to Stan", "add a goal: bye Stan party", "goodbye Stanley", "bye Stan and open my calendar", "don't say bye Stan"]) expect(isFarewell(no), no).toBe(false);
   });
 });
 

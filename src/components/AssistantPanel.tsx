@@ -31,6 +31,7 @@ type AssistantResponse = {
   actionTaken?: string;
   remaining?: number;
   requiresConfirmation?: boolean;
+  goalId?: string;
   confirmAction?: ToolCall;
   navOptions?: NavOption[]; // "which one?" choices for an ambiguous navigation request
   playful?: boolean; // the Easter-egg punchline: Stan shows his happy pose
@@ -92,6 +93,7 @@ export default function AssistantPanel({ history, onClose, onActionTaken }: Assi
   const fadingRef = useRef(false);
   const departure = useRef<Leaving | null>(null); // a navigation in flight, waiting to land
   const heard = useRef(false);
+  const recentGoal = useRef<string | undefined>(undefined); // the task the last request changed ("put it back")
   const scrollMemory = useRef(newScrollMemory()); // the reading place, kept across view switches
   const inFlight = useRef(false); // one request at a time: no duplicate submissions, no repeated task actions
   const lastSubmit = useRef({ text: "", at: 0 });
@@ -426,6 +428,8 @@ export default function AssistantPanel({ history, onClose, onActionTaken }: Assi
     lastSubmit.current = { text: message, at: now };
     addMsg("user", message);
     stayOpen(); // a new request decides afresh whether Stan leaves
+    const recentGoalId = recentGoal.current; // only the very next request may mean it
+    recentGoal.current = undefined;
 
     // "Bye Stan": a short farewell, then he closes. Local, no AI request.
     if (isFarewell(message)) {
@@ -496,7 +500,8 @@ export default function AssistantPanel({ history, onClose, onActionTaken }: Assi
     setLastResponse(null);
 
     try {
-      const data = await postToAssistant({ message, ...(pendingQuestion ? { history: pendingQuestion } : {}) });
+      const data = await postToAssistant({ message, recentGoalId, ...(pendingQuestion ? { history: pendingQuestion } : {}) });
+      recentGoal.current = data.actionTaken ? data.goalId : undefined;
       setLastResponse(data);
       setInput("");
       // A reply with no action and no confirm step is a question or a refusal: keep it as context for the next message.
@@ -576,6 +581,7 @@ export default function AssistantPanel({ history, onClose, onActionTaken }: Assi
 
     try {
       const data = await postToAssistant({ confirmedAction: lastResponse.confirmAction });
+      recentGoal.current = data.actionTaken ? data.goalId : undefined;
       setLastResponse(data);
       if (data.actionTaken) onActionTaken();
     } catch (e: any) {
@@ -746,7 +752,9 @@ export default function AssistantPanel({ history, onClose, onActionTaken }: Assi
       {r.requiresConfirmation && (
         <div className="assistant-orb-confirm-row">
           <button onClick={handleConfirmDelete} disabled={busy} className="assistant-orb-danger">
-            {sending ? t("assistant.deleting") : t("assistant.yesDeleteIt")}
+            {r.confirmAction?.name === "remove_goal"
+              ? sending ? t("assistant.deleting") : t("assistant.yesDeleteIt")
+              : sending ? t("assistant.applying") : t("assistant.yesDoIt")}
           </button>
           <button onClick={handleCancelDelete} disabled={busy} className="assistant-orb-secondary">
             {t("assistant.cancel")}

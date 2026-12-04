@@ -35,8 +35,8 @@ export const ASSISTANT_TOOLS = [
         goal_id: { type: "string", description: "The id of the goal to update, from the provided goal list." },
         status: {
           type: "string",
-          enum: ["completed", "in_progress", "blocked", "canceled", "missed"],
-          description: "The new status.",
+          enum: ["not_started", "completed", "in_progress", "blocked", "canceled", "missed"],
+          description: "The new status. not_started is what users call 'pending' or 'not started' (also 'reset it'); never use in_progress for that.",
         },
         blocked_reason: { type: "string", description: "Required when status is 'blocked' — why it's blocked." },
       },

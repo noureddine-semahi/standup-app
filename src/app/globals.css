@@ -17538,6 +17538,39 @@ body:has(.assistant-orb-backdrop) :not(.assistant-orb-backdrop, .assistant-orb-b
 .assistant-orb-close:disabled {
   opacity: 0.4;
 }
+/* STAN-FEEDBACK-13: the result of a task action, over the circle for a moment. Above its content, under the X (z-index 2). */
+.assistant-orb-done {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.8rem;
+  padding: 0 14%;
+  background-color: #0a0c18; /* solid: the words underneath must not read through the message */
+  cursor: pointer;
+  animation: stage-in 0.2s ease both;
+  transition: opacity 300ms ease;
+}
+.assistant-orb-done--leaving { animation: none; opacity: 0; pointer-events: none; }
+.assistant-orb-done-icon {
+  width: calc(var(--orb-size) * 0.24);
+  height: calc(var(--orb-size) * 0.24);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #08130d;
+  background-color: #2ee86a;
+}
+.assistant-orb-done-icon svg { width: 58%; height: 58%; }
+.assistant-orb-done[data-tone="failed"] .assistant-orb-done-icon { background-color: #ffb347; color: #1d1204; }
+.assistant-orb-done[data-tone="unchanged"] .assistant-orb-done-icon { background-color: #aab2c8; color: #10131f; }
+.assistant-orb-done p { margin: 0; font-size: clamp(1rem, calc(var(--orb-size) * 0.055), 1.4rem); font-weight: 700; line-height: 1.25; }
+@media (prefers-reduced-motion: reduce) { .assistant-orb-done { animation: none; transition: none; } }
 .assistant-orb-head {
   display: flex;
   flex-direction: column;

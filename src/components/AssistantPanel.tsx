@@ -22,6 +22,8 @@ import { loadTodaysTasks, type PresentedTask } from "@/lib/assistant/todayTasks"
 import { statusLabel } from "@/lib/goalStatus";
 import { resolveNavigation, type NavTab, type NavOption, type NavResult } from "@/lib/assistant/navigation";
 import { isFarewell } from "@/lib/assistant/farewell";
+import ActionConfirmation from "@/components/ActionConfirmation";
+import { confirmationFor, type Confirmation } from "@/lib/assistant/actionConfirmation";
 import { AFTER_SPEECH_MS, ARRIVAL_RETRY_MS, ARRIVAL_TRIES, BYE_BEAT_MS, FADE_MS, NAV_BEAT_MS, SPEECH_LIMIT_MS, currentPath, hasArrived, type Leaving } from "@/lib/assistant/autoClose";
 
 type ToolCall = { name: string; input: Record<string, any> };
@@ -29,6 +31,8 @@ type ToolCall = { name: string; input: Record<string, any> };
 type AssistantResponse = {
   message: string;
   actionTaken?: string;
+  actionFailed?: string; // the action was attempted and the server could not complete it
+  unchanged?: boolean; // the action ran but there was nothing to change
   remaining?: number;
   requiresConfirmation?: boolean;
   goalId?: string;
@@ -94,6 +98,13 @@ export default function AssistantPanel({ history, onClose, onActionTaken }: Assi
   const departure = useRef<Leaving | null>(null); // a navigation in flight, waiting to land
   const heard = useRef(false);
   const recentGoal = useRef<string | undefined>(undefined); // the task the last request changed ("put it back")
+  // STAN-FEEDBACK-13: the confirmation over Stan, at most one: a newer result replaces it and a new request clears it.
+  const [confirmation, setConfirmation] = useState<(Confirmation & { id: number }) | null>(null);
+  const confirmationId = useRef(0);
+  const confirmResult = (r: AssistantResponse) => {
+    const next = confirmationFor(r);
+    setConfirmation(next && { ...next, id: ++confirmationId.current });
+  };
   const scrollMemory = useRef(newScrollMemory()); // the reading place, kept across view switches
   const inFlight = useRef(false); // one request at a time: no duplicate submissions, no repeated task actions
   const lastSubmit = useRef({ text: "", at: 0 });
@@ -318,6 +329,7 @@ export default function AssistantPanel({ history, onClose, onActionTaken }: Assi
     });
 
     const data: AssistantResponse = await res.json();
+    confirmResult(data); // the server has answered, so whatever it did is already saved (or has failed)
     if (!res.ok) throw new Error(data.message ?? t("assistant.somethingWentWrong"));
     return data;
   }
@@ -430,6 +442,7 @@ export default function AssistantPanel({ history, onClose, onActionTaken }: Assi
     stayOpen(); // a new request decides afresh whether Stan leaves
     const recentGoalId = recentGoal.current; // only the very next request may mean it
     recentGoal.current = undefined;
+    setConfirmation(null);
 
     // "Bye Stan": a short farewell, then he closes. Local, no AI request.
     if (isFarewell(message)) {
@@ -575,6 +588,7 @@ export default function AssistantPanel({ history, onClose, onActionTaken }: Assi
     if (!lastResponse?.confirmAction || sending || inFlight.current) return;
 
     inFlight.current = true;
+    setConfirmation(null);
     setSending(true);
     setSendingKind("confirm");
     setError(null);
@@ -645,7 +659,7 @@ export default function AssistantPanel({ history, onClose, onActionTaken }: Assi
               ? "speaking"
               : voiceMode && paused
                 ? "paused"
-                : orbState === "finished" && (lastResponse?.actionTaken || lastResponse?.playful)
+                : orbState === "finished" && ((lastResponse?.actionTaken && !lastResponse.unchanged) || lastResponse?.playful)
                 ? "success"
                 : "idle";
   const mouth = useMouth(voice.speaking, voice.wordEvent);
@@ -683,7 +697,7 @@ export default function AssistantPanel({ history, onClose, onActionTaken }: Assi
         : orbState === "error"
           ? t("assistant.somethingWentWrong")
           : orbState === "finished"
-            ? lastResponse?.actionTaken
+            ? lastResponse?.actionTaken && !lastResponse.unchanged
               ? t("assistant.actionCompleted")
               : lastResponse?.requiresConfirmation
                 ? t("assistant.needsConfirm")
@@ -782,7 +796,7 @@ export default function AssistantPanel({ history, onClose, onActionTaken }: Assi
     id: m.id,
     role: m.role,
     text: m.text,
-    done: !!m.response?.actionTaken,
+    done: !!m.response?.actionTaken && !m.response.unchanged,
     confirm: !!m.response?.requiresConfirmation && m.response === lastResponse && !error, // still waiting for the tap
     extras: m.response && m.response === lastResponse && !error ? responseExtras(m.response) : undefined,
   }));
@@ -1019,6 +1033,7 @@ export default function AssistantPanel({ history, onClose, onActionTaken }: Assi
           />
           </>
           )}
+          {confirmation && <ActionConfirmation key={confirmation.id} tone={confirmation.tone} text={t(confirmation.key)} onDone={() => setConfirmation(null)} />}
         </div>
       </div>
     </div>

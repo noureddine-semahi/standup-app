@@ -2,8 +2,7 @@
 
 import { useRef, useState } from "react";
 import { X, Check, Pencil, Trash2, ChevronDown, ChevronRight, ListPlus, ListChecks, Camera } from "lucide-react";
-import { supabase } from "@/lib/supabase/client";
-import { resizeImageForScan } from "@/lib/imageResize";
+import { scanListImage } from "@/lib/scanListImage";
 import {
   addChecklistItem,
   addChecklistItems,
@@ -178,25 +177,7 @@ export default function GoalChecklist({
     setScanError(null);
     setScanLines(null);
     try {
-      // Never spin forever: each slow step (auth lock, resize, model call) gets a deadline.
-      const withDeadline = <T,>(p: Promise<T>, ms: number): Promise<T> =>
-        Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error(t("checklist.scanTimeout"))), ms))]);
-      const {
-        data: { session },
-      } = await withDeadline(supabase.auth.getSession(), 8000);
-      if (!session?.access_token) throw new Error(t("checklist.scanFailed"));
-      const { base64, mimeType } = await withDeadline(resizeImageForScan(file), 15000);
-      const res = await withDeadline(
-        fetch("/api/checklist-scan", {
-          method: "POST",
-          headers: { "content-type": "application/json", Authorization: `Bearer ${session.access_token}` },
-          body: JSON.stringify({ imageBase64: base64, mimeType }),
-        }),
-        60000
-      );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message ?? t("checklist.scanFailed"));
-      const found: string[] = Array.isArray(data.items) ? data.items : [];
+      const found = await scanListImage(file, { failed: t("checklist.scanFailed"), timeout: t("checklist.scanTimeout") });
       if (found.length === 0) setScanError(t("checklist.scanNothingFound"));
       else setScanLines(found.map((text, idx) => ({ key: idx, text, keep: true })));
     } catch (e) {

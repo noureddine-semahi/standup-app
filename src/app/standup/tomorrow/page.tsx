@@ -90,6 +90,7 @@ import GlassSlider, { type SliderTone } from "@/components/GlassSlider";
 import GoalCardControls, { closeGoalCardPills } from "@/components/GoalCardControls";
 import ConfirmRemoveModal from "@/components/ConfirmRemoveModal";
 import AddFlowModal from "@/components/AddFlowModal";
+import TaskImport from "@/components/TaskImport";
 import { useAssistant, useOnAssistantAction } from "@/components/AssistantProvider";
 import { loadCardPresentation, saveCardPresentation } from "@/lib/cardPresentationStorage";
 import { buildGoalTimeline } from "@/lib/goalTimeline";
@@ -1376,6 +1377,19 @@ export default function TomorrowGoalsPage() {
     }
   }
 
+  // TASK-IMPORT-01C: whatever is still waiting to autosave is saved before the import pop-up opens.
+  async function flushDraftForImport(): Promise<boolean> {
+    if (autosaveTimerRef.current) {
+      clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+    for (let i = 0; i < 80 && autosaveInFlightRef.current; i++) await new Promise((r) => setTimeout(r, 100));
+    if (!planId || planStatus === "locked") return true;
+    const rows = await persistGoals(true); // on failure it keeps the draft and returns it unsaved
+    // The saved hash covers the rows as shown (blank boxes included) after a save, and only the filled ones when nothing needed saving.
+    return [rows, compactForSave(rows)].some((x) => computeHashForSave(x) === lastSavedHashRef.current);
+  }
+
   function scheduleAutoSave() {
     if (!planId) return;
     if (planStatus === "locked") return;
@@ -2553,6 +2567,15 @@ export default function TomorrowGoalsPage() {
               })}
             </div>
           </div>
+        )}
+
+        {!locked && (
+        <TaskImport
+          pageDateISO={tomorrowISO}
+          disabled={submitting || creatingTask}
+          onBeforeOpen={flushDraftForImport}
+          onImported={() => void refresh({ silent: true })}
+        />
         )}
 
         {editMode ? (

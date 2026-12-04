@@ -17121,6 +17121,31 @@ button.status-chip-trigger[aria-expanded="true"] {
    Sized by the dynamic viewport (dvh), so with a phone keyboard open it re-centres in
    the visible area, and it scrolls internally so the Major Goal form stays reachable.
    z-index is below the goal-type info dialog (9999) that it can open. */
+/* TASK-IMPORT-01C: the import button and the contents of its pop-up (the shell is AddFlowModal's). Colours inherit, so both themes work. */
+.task-import-entry { display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; margin-bottom: 1rem; }
+.task-import-open, .task-import-pick { display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; }
+.task-import-open { padding: 0.45rem 0.9rem; font-size: 0.85rem; }
+.task-import-pick { min-height: 44px; cursor: pointer; flex-shrink: 0; }
+.task-import-pick:focus-within { outline: 2px solid #fdba74; outline-offset: 2px; }
+.task-import-body { display: flex; flex-direction: column; gap: 0.7rem; }
+.task-import-body > * { flex-shrink: 0; }
+.task-import-body .btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; }
+.task-import-note { margin: 0; font-size: 0.82rem; opacity: 0.78; }
+.task-import-note a { text-decoration: underline; }
+.task-import-error { margin: 0; font-size: 0.82rem; font-weight: 600; color: #f87171; }
+[data-theme="light"] .task-import-error { color: #b91c1c; }
+.task-import-check { display: flex; align-items: center; gap: 0.5rem; min-height: 32px; font-size: 0.85rem; }
+.task-import-modes { display: flex; flex-direction: column; gap: 0.15rem; margin: 0; padding: 0; border: 0; }
+.task-import-modes legend { margin-bottom: 0.25rem; font-size: 0.85rem; font-weight: 700; }
+.task-import-field { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.82rem; font-weight: 700; }
+.task-import-input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 0.35rem 0.55rem; font-size: 16px; font-weight: 400; color: inherit; background-color: rgba(128, 128, 128, 0.14); border: 1px solid rgba(128, 128, 128, 0.4); border-radius: 9px; }
+.task-import-input option { color: #111827; }
+.task-import-lines { display: flex; flex-direction: column; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
+.task-import-lines li { display: flex; align-items: center; gap: 0.3rem; }
+.task-import-icon { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 32px; height: 36px; color: inherit; background-color: rgba(128, 128, 128, 0.12); border: 1px solid rgba(128, 128, 128, 0.3); border-radius: 8px; cursor: pointer; }
+.task-import-icon:disabled { opacity: 0.35; cursor: default; }
+.task-import-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; }
+
 .add-flow-backdrop {
   position: fixed;
   inset: 0;

@@ -26,6 +26,7 @@ import { loadCardPresentation, saveCardPresentation } from "@/lib/cardPresentati
 import { computeRevealScroll } from "@/lib/revealAboveBar";
 import ConfirmRemoveModal from "@/components/ConfirmRemoveModal";
 import AddFlowModal from "@/components/AddFlowModal";
+import TaskImport from "@/components/TaskImport";
 import { useAssistant, useOnAssistantAction } from "@/components/AssistantProvider";
 import MarqueeText from "@/components/MarqueeText";
 import GoalTypeSelect from "@/components/GoalTypeSelect";
@@ -3172,6 +3173,14 @@ export default function TodayPage() {
               </div>
             )}
           </div>
+        )}
+
+        {!dayClosed && !locked && (
+        <TaskImport
+          pageDateISO={todayISO}
+          disabled={creatingTask}
+          onImported={() => void refresh({ silent: true })}
+        />
         )}
 
         {/* Goals List with Beautiful Cards */}

@@ -13,7 +13,11 @@ export async function scanListImage(file: File, messages: ScanMessages): Promise
     data: { session },
   } = await withDeadline(supabase.auth.getSession(), 8000);
   if (!session?.access_token) throw new Error(messages.failed);
-  const { base64, mimeType } = await withDeadline(resizeImageForScan(file), 15000);
+  // A file the browser cannot decode would otherwise surface as the browser’s own technical message.
+  const readable = resizeImageForScan(file).catch(() => {
+    throw new Error(messages.failed);
+  });
+  const { base64, mimeType } = await withDeadline(readable, 15000);
   const res = await withDeadline(
     fetch("/api/checklist-scan", {
       method: "POST",

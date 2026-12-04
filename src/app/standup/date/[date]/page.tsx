@@ -57,6 +57,7 @@ import StatusIcon from "@/components/StatusIcon";
 import RescheduleModal from "@/components/RescheduleModal";
 import GoalTimeline from "@/components/GoalTimeline";
 import GoalChecklist from "@/components/GoalChecklist";
+import TaskImport from "@/components/TaskImport";
 import GoalAttachments from "@/components/GoalAttachments";
 import PageLoadingState from "@/components/PageLoadingState";
 import GoalNumberOrb from "@/components/GoalNumberOrb";
@@ -632,6 +633,19 @@ export default function DynamicDatePage() {
       autosaveInFlightRef.current = false;
       if (!silent) setSubmitting(false);
     }
+  }
+
+  // TASK-IMPORT-01C: whatever is still waiting to autosave is saved before the import pop-up opens.
+  async function flushDraftForImport(): Promise<boolean> {
+    if (autosaveTimerRef.current) {
+      clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+    for (let i = 0; i < 80 && autosaveInFlightRef.current; i++) await new Promise((r) => setTimeout(r, 100));
+    if (!planId || planStatus === "locked") return true;
+    const rows = await persistGoals(true); // on failure it keeps the draft and returns it unsaved
+    // The saved hash covers the rows as shown (blank boxes included) after a save, and only the filled ones when nothing needed saving.
+    return [rows, compactForSave(rows)].some((x) => computeHashForSave(x) === lastSavedHashRef.current);
   }
 
   function scheduleAutoSave() {
@@ -1551,6 +1565,15 @@ export default function DynamicDatePage() {
             ))}
           </div>
         </div>
+      )}
+
+      {!locked && (
+        <TaskImport
+          pageDateISO={dateISO}
+          disabled={submitting}
+          onBeforeOpen={flushDraftForImport}
+          onImported={() => void refresh({ silent: true })}
+        />
       )}
 
       <div className="space-y-4">

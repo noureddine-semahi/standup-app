@@ -79,6 +79,16 @@ describe("STAN-UI-07G round edge", () => {
     expect(edge).not.toMatch(/animation|font-size|min-width: \d+px;|min-height: \d+px;/);
   });
 
+  it("fits an ordinary task name's four-line question on the narrowest phones, only while a delete is waiting", () => {
+    const start = edge.indexOf("/* the narrowest phones: a waiting delete");
+    const rules = edge.slice(edge.indexOf("@media (max-width: 359px)", start)).split("\n}")[0].split("\n").slice(1);
+    expect(rules).toHaveLength(2);
+    for (const rule of rules) expect(rule.split("{")[0]).toContain("vt-msg--confirm");
+    expect(rules[0]).toContain("line-height: 1.08");
+    // the buttons keep their size
+    expect(rules.join()).not.toMatch(/assistant-orb-(danger|secondary)|min-height/);
+  });
+
   it("gives a waiting delete the room the edge fade used", () => {
     expect(edge).toMatch(/> \.assistant-orb-output,\n[^\n]*> \.assistant-orb-transcript \{ padding-top: 0; padding-bottom: 2px; \}/);
   });

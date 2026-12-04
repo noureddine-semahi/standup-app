@@ -18785,6 +18785,13 @@ body:has(.assistant-orb-backdrop) :not(.assistant-orb-backdrop, .assistant-orb-b
   .assistant-orb:has(.stan-compact[data-expanded="true"]) .assistant-orb-face:has(.assistant-orb-output .vt-msg) { padding-bottom: calc(var(--orb-size) * 0.18); }
 }
 
+/* the narrowest phones: a waiting delete for an ordinary task name runs to four lines, so its lines sit a little closer
+   and the window gets a few more pixels, while older messages stay inside the round edge */
+@media (max-width: 359px) {
+  .vt-msg.vt-msg--confirm .vt-bubble { line-height: 1.08; padding-top: 0.15rem; padding-bottom: 0.15rem; }
+  .assistant-orb .assistant-orb-face:has(> .assistant-orb-head):has(.assistant-orb-output):has(.assistant-orb-output .vt-msg.vt-msg--confirm) { padding-bottom: calc(var(--orb-size) * 0.158); }
+}
+
 /* ==========================================================================
    STAN-UI-07G voice picker: on phones the buttons took most of a card's width and left the words a column a letter wide.
    The buttons go under the words, and everything below the Back row scrolls together so a whole card can be read.

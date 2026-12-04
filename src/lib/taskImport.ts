@@ -1,6 +1,7 @@
 // TASK-IMPORT-01B: saving a reviewed list of lines as Tasks or checklist items. No UI here.
 // Every rule is checked again at save time, and nothing is written until all of them pass.
 import { supabase } from "@/lib/supabase/client";
+import { withoutMovedRows } from "@/lib/movedTasks";
 import {
   addChecklistItems,
   deleteGoal,
@@ -75,7 +76,9 @@ export async function loadImportDay(dateISO: string, todayISO: string): Promise<
   const covered = dateISO === todayISO && (await getStreakPassCoveredDates(todayISO, todayISO)).has(todayISO);
   const blocked = plan?.status === "locked" ? "locked" : plan?.reviewed_at || covered ? "closed" : null;
   if (blocked) return { blocked, remaining: 0, tasks: [] };
-  const goals = plan ? await readGoals(plan.id as string) : [];
+  let goals = plan ? await readGoals(plan.id as string) : [];
+  // An upcoming day's list no longer shows what was rescheduled off it, so it doesn't count against the maximum there.
+  if (dateISO > todayISO) goals = await withoutMovedRows(supabase, goals, new Set());
   return { blocked: null, remaining: Math.max(0, MAX_GOALS - goals.length), tasks: await editableTasks(goals) };
 }
 

@@ -63,6 +63,7 @@ import { addGoalFromSubscription, getSuggestedSubscriptionReminders, subscriptio
 import { subscriptionSuggestionKey, type SubscriptionSuggestion } from "@/lib/subscriptions";
 import type { RecurrenceFrequency } from "@/lib/recurringGoalCycle";
 import { supabase } from "@/lib/supabase/client";
+import { movedAwayIds, withoutMovedRows } from "@/lib/movedTasks";
 import { notifyPointsUpdated } from "@/lib/pointsBus";
 import { notifyNotificationsUpdated } from "@/lib/notificationsBus";
 import {
@@ -618,6 +619,8 @@ export default function TomorrowGoalsPage() {
   const [pendingFocusIndex, setPendingFocusIndex] = useState<number | null>(null);
 
   const originalIdsRef = useRef<Set<string>>(new Set());
+  // Rows on this plan that are history only (rescheduled away, canceled): a save returns them, the list must not.
+  const hiddenIdsRef = useRef<Set<string>>(new Set());
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autosaveInFlightRef = useRef(false);
   const lastSavedHashRef = useRef<string>("");
@@ -861,9 +864,10 @@ export default function TomorrowGoalsPage() {
     let rescheduleOrigins: Record<string, { from_date: string; reason: string | null }> = {};
     let notesMap: Record<string, any[]> = {};
     let orphanIds = new Set<string>();
+    let movedIds = new Set<string>();
 
     if (goalIds.length > 0) {
-      const [reschedulesResult, notesResult, checklistResult, attachmentsResult] = await Promise.all([
+      const [reschedulesResult, notesResult, checklistResult, attachmentsResult, moved] = await Promise.all([
         supabase
           .from("goal_reschedules")
           .select("from_goal_id, materialized_goal_id, from_date, reason")
@@ -884,7 +888,9 @@ export default function TomorrowGoalsPage() {
           console.error("Failed to load attachments", e);
           return {} as Record<string, GoalAttachment[]>;
         }),
+        movedAwayIds(supabase, dbGoals),
       ]);
+      movedIds = moved;
 
       reschedulesResult.data?.forEach((item) => {
         if (item.materialized_goal_id) {
@@ -931,7 +937,7 @@ export default function TomorrowGoalsPage() {
     // count toward totals/validation/submission below, all of which are
     // derived from this `goals` state.
     const goalsWithOrigin = dbGoals
-      .filter((g) => !orphanIds.has(g.id) && g.status !== "canceled")
+      .filter((g) => !orphanIds.has(g.id) && !movedIds.has(g.id) && g.status !== "canceled")
       .map(g => ({
         ...g,
         rescheduled_from_date: rescheduleOrigins[g.id]?.from_date || null,
@@ -952,6 +958,8 @@ export default function TomorrowGoalsPage() {
     // ids rather than re-filtering goalIds a second time, since that list
     // already applied both exclusions above.
     originalIdsRef.current = new Set(goalsWithOrigin.map((g) => g.id).filter(Boolean) as string[]);
+    const shown = originalIdsRef.current;
+    hiddenIdsRef.current = new Set(goalIds.filter((id) => !shown.has(id)));
 
     const rows = compactForUI(goalsWithData);
     setGoals(rows);
@@ -1347,7 +1355,7 @@ export default function TomorrowGoalsPage() {
         );
       }
 
-      const saved = await upsertGoals(planId, toSave);
+      const saved = await withoutMovedRows(supabase, await upsertGoals(planId, toSave), hiddenIdsRef.current);
 
       originalIdsRef.current = new Set(
         saved.map((g) => g.id).filter(Boolean) as string[]

@@ -2993,6 +2993,7 @@ export const es: Record<keyof typeof en, string> = {
   "reschedule.reattemptDay": "Reintentar Día",
   "reschedule.cancel": "Cancelar",
   "reschedule.failedReschedule": "Error al reprogramar",
+  "reschedule.alreadyMoved": "Esta tarea ya se movió al {date}. Reprográmala desde ese día.",
   "reschedule.failedMoveToBacklog": "Error al mover a Pendientes",
   "reschedule.moveBlockedReschedule": "Esta tarea tiene historial de reprogramación, así que no se puede mover a Pendientes. Elige una fecha para reprogramarla en su lugar.",
   "reschedule.moveBlockedAssignment": "Esta tarea está vinculada a una asignación, así que no se puede mover a Pendientes. Elige una fecha para reprogramarla en su lugar.",

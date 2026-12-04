@@ -41,6 +41,7 @@ import {
   type OutcomeGoal,
 } from "@/lib/supabase/db";
 import { supabase } from "@/lib/supabase/client";
+import { movedAwayIds, withoutMovedRows } from "@/lib/movedTasks";
 import { notifyPointsUpdated } from "@/lib/pointsBus";
 import {
   applyPriorityChange,
@@ -153,6 +154,8 @@ export default function DynamicDatePage() {
   const [pendingFocusIndex, setPendingFocusIndex] = useState<number | null>(null);
 
   const originalIdsRef = useRef<Set<string>>(new Set());
+  // Rows on this plan that are history only (rescheduled away, orphaned): a save returns them, the list must not.
+  const hiddenIdsRef = useRef<Set<string>>(new Set());
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autosaveInFlightRef = useRef(false);
   const lastSavedHashRef = useRef<string>("");
@@ -355,9 +358,10 @@ export default function DynamicDatePage() {
     let rescheduleOrigins: Record<string, { from_date: string; reason: string | null }> = {};
     let notesMap: Record<string, any[]> = {};
     let orphanIds = new Set<string>();
+    let movedIds = new Set<string>();
 
     if (goalIds.length > 0) {
-      const [reschedulesResult, notesResult, checklistResult, attachmentsResult] = await Promise.all([
+      const [reschedulesResult, notesResult, checklistResult, attachmentsResult, moved] = await Promise.all([
         supabase
           .from("goal_reschedules")
           .select("from_goal_id, materialized_goal_id, from_date, reason")
@@ -376,7 +380,10 @@ export default function DynamicDatePage() {
           console.error("Failed to load attachments", e);
           return {} as Record<string, GoalAttachment[]>;
         }),
+        // A past day is a record and keeps showing what was rescheduled; an upcoming day is a plan and doesn't.
+        isPastDate ? Promise.resolve(new Set<string>()) : movedAwayIds(supabase, dbGoals),
       ]);
+      movedIds = moved;
 
       reschedulesResult.data?.forEach((item) => {
         if (item.materialized_goal_id) {
@@ -422,7 +429,7 @@ export default function DynamicDatePage() {
     // active commitment here, and never count toward totals/validation/
     // submission below, all of which are derived from this `goals` state.
     const goalsWithOrigin = dbGoals
-      .filter((g) => !orphanIds.has(g.id))
+      .filter((g) => !orphanIds.has(g.id) && !movedIds.has(g.id))
       .map((g) => ({
         ...g,
         rescheduled_from_date: rescheduleOrigins[g.id]?.from_date || null,
@@ -438,7 +445,8 @@ export default function DynamicDatePage() {
     // next autosave's delete-diff never mistakes their absence from
     // `goals` state for the user having deleted them -- they must never
     // be deleted, only hidden.
-    originalIdsRef.current = new Set(goalIds.filter((id) => !orphanIds.has(id)));
+    hiddenIdsRef.current = new Set(goalIds.filter((id) => orphanIds.has(id) || movedIds.has(id)));
+    originalIdsRef.current = new Set(goalIds.filter((id) => !hiddenIdsRef.current.has(id)));
 
     const rows = compactForUI(goalsWithData);
     setGoals(rows);
@@ -605,7 +613,7 @@ export default function DynamicDatePage() {
         );
       }
 
-      const saved = await upsertGoals(planId, toSave);
+      const saved = await withoutMovedRows(supabase, await upsertGoals(planId, toSave), hiddenIdsRef.current);
 
       originalIdsRef.current = new Set(
         saved.map((g) => g.id).filter(Boolean) as string[]

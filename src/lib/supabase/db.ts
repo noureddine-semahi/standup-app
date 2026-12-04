@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
+import { isAlreadyMovedThere, planDateOf } from "@/lib/movedTasks";
 import type { Theme } from "@/lib/theme";
 import type { TranslationKey } from "@/lib/i18n/en";
 import { computeCycleRange, type RecurrenceFrequency } from "@/lib/recurringGoalCycle";
@@ -1048,9 +1049,10 @@ export async function getPlanWithGoals(planDateISO: string) {
 /**
  * ✅ Upsert goals with priority support
  *
- * The `status` field here is a passthrough for the draft-array save flows
- * (Tomorrow/date-detail autosave, Today's add-new-Task/Goal) that call this
- * -- none of them currently let a caller change an existing row's status.
+ * The `status` field is only written for NEW rows. An existing row's status
+ * is never sent: the draft-array save flows that call this (Tomorrow/
+ * date-detail autosave) hold a copy that may be older than a reschedule or
+ * completion made elsewhere (Stan, another tab).
  * Any real status transition, especially into completed/canceled, must go
  * through updateGoalStatus()/updateGoalStatusAction() so reschedule-chain
  * reconciliation (cancelOrphanedReschedules) actually runs. Do not add a
@@ -1081,7 +1083,6 @@ export async function upsertGoals(
         plan_id: planId,
         title: g.title!,
         details: g.details ?? null,
-        status: g.status ?? "not_started",
         sort_order: Number.isFinite(g.sort_order) ? g.sort_order : 0,
         time_of_day: g.time_of_day || null,
         is_all_day: !!(g as any).is_all_day,
@@ -6330,6 +6331,9 @@ export async function rescheduleGoalToDate(params: {
   reason?: string;
 }) {
   const userId = await getCurrentUserId();
+  // TASK-RESCHEDULE-16: checked before anything is written.
+  if (await isAlreadyMovedThere(supabase, params.goal.id, params.toDateISO)) return;
+  const fromDateISO = await planDateOf(supabase, params.goal.plan_id, toISODate(new Date()));
 
   // Steps 1+2 run concurrently rather than sequentially — neither reads
   // the other's result, and a mid-way failure already left the same
@@ -6348,7 +6352,7 @@ export async function rescheduleGoalToDate(params: {
       user_id: userId,
       from_goal_id: params.goal.id,
       to_goal_id: params.goal.id, // legacy keep
-      from_date: toISODate(new Date()),
+      from_date: fromDateISO,
       to_date: params.toDateISO,
       reason: (params.reason ?? "").trim() || null,
 

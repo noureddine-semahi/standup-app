@@ -95,7 +95,7 @@ import {
 import type { RecurrenceFrequency } from "@/lib/recurringGoalCycle";
 import { supabase } from "@/lib/supabase/client";
 import { getPriorityMeta } from "@/lib/priorityStyles";
-import { statusLabel, statusChipColors } from "@/lib/goalStatus";
+import { statusLabel, statusChipColors, isGoalReviewed } from "@/lib/goalStatus";
 import StatusIcon from "@/components/StatusIcon";
 import StatusSelector, { StatusChipTrigger } from "@/components/StatusSelector";
 import {
@@ -1127,10 +1127,10 @@ export default function TodayPage() {
   );
   const reviewableTotalCount = reviewableGoals.length;
   const reviewedCount = useMemo(
-    () => reviewableGoals.filter((g) => !!g.reviewed_at).length,
+    () => reviewableGoals.filter(isGoalReviewed).length,
     [reviewableGoals]
   );
-  const pendingGoals = useMemo(() => reviewableGoals.filter((g) => !g.reviewed_at), [reviewableGoals]);
+  const pendingGoals = useMemo(() => reviewableGoals.filter((g) => !isGoalReviewed(g)), [reviewableGoals]);
   const allReviewed = reviewableTotalCount === 0 || reviewedCount === reviewableTotalCount;
 
   // "In Progress" is a real, logged action (reviewed_at gets set same as
@@ -1881,7 +1881,7 @@ export default function TodayPage() {
     // own copy -- see getMyGoalAssignmentsWithLiveTasks' own comment.
     const liveRecipientStatus = assignment?.recipientCurrentTask?.terminal.status ?? assignment?.recipientGoalStatus;
     const effectiveStatus = isExclusive && liveRecipientStatus ? liveRecipientStatus : g.status;
-    const reviewed = isExclusive ? true : !!g.reviewed_at;
+    const reviewed = isExclusive ? true : isGoalReviewed(g);
     // "postponed" always means rescheduled — rescheduleGoalToDate()
     // is the only path that ever sets it, and it unconditionally
     // overwrites whatever status was there before (so a goal that
@@ -3215,7 +3215,7 @@ export default function TodayPage() {
               return gs.filter((g) => {
                 const a = assignedOutByGoalId.get(g.id);
                 const isExcl = a?.assignmentType === "exclusive" && a.status === "accepted";
-                return isExcl ? true : !!g.reviewed_at;
+                return isExcl ? true : isGoalReviewed(g);
               }).length;
             }
 

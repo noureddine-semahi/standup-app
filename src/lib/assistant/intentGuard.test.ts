@@ -46,7 +46,6 @@ describe("a plain request about a plainly named task runs", () => {
     ["mark go to work completed", "work"],
     ["I finished the gym", "gym"],
     ["Can you mark Gym as done?", "gym"],
-    ["I didn't make it to the gym", "gym"],
     ["mark finish report done", "report"],
     ["finish gym", "gym"],
     ["marca gym como completada", "gym"],

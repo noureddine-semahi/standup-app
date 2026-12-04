@@ -22,7 +22,7 @@ function Launcher() {
   return <button onClick={openAssistant}>launch</button>;
 }
 const css = readFileSync(join(process.cwd(), "src", "app", "globals.css"), "utf8");
-const block = css.slice(css.indexOf("STAN-UI-07E"));
+const block = css.slice(css.indexOf("STAN-UI-07E"), css.indexOf("STAN-UI-07F: a delete waiting"));
 const face = () => document.querySelector(".assistant-orb-face") as HTMLElement;
 const childClasses = () => [...face().children].map((c) => c.className);
 

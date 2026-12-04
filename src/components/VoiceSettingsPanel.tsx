@@ -144,27 +144,30 @@ export default function VoiceSettingsPanel({ voice, onBack }: { voice: Voice; on
         <h2>{t("assistant.voiceLibrary.title")}</h2>
       </div>
 
-      {voice.voices.length === 0 && <p className="vs-note">{t("assistant.voiceSettings.noVoices")}</p>}
+      {/* No box of its own on large screens; on phones it is the one area that scrolls, under the fixed Back row. */}
+      <div className="vs-body" data-testid="vs-body">
+        {voice.voices.length === 0 && <p className="vs-note">{t("assistant.voiceSettings.noVoices")}</p>}
 
-      <div className="vs-toolbar">
-        <label className="vs-check">
-          <input type="checkbox" checked={voice.enabled} onChange={(e) => voice.setEnabled(e.target.checked)} data-testid="vs-auto" />
-          <span>{t("assistant.voiceSettings.autoSpeak")}</span>
-        </label>
-        <button type="button" className="vs-stop" onClick={voice.stop} disabled={!voice.active} aria-label={t("assistant.voiceLibrary.stop")} title={t("assistant.voiceLibrary.stop")} data-testid="vs-stop">
-          <Square size={12} /> {t("assistant.voiceLibrary.stop")}
-        </button>
-      </div>
-
-      <div className="vs-tabs" role="tablist">
-        {(["characters", "accents"] as const).map((k) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} className="vs-tab" data-active={tab === k} onClick={() => setTab(k)} data-testid={`vs-tab-${k}`}>
-            {t(k === "characters" ? "assistant.voiceLibrary.tabCharacters" : "assistant.voiceLibrary.tabAccents")}
+        <div className="vs-toolbar">
+          <label className="vs-check">
+            <input type="checkbox" checked={voice.enabled} onChange={(e) => voice.setEnabled(e.target.checked)} data-testid="vs-auto" />
+            <span>{t("assistant.voiceSettings.autoSpeak")}</span>
+          </label>
+          <button type="button" className="vs-stop" onClick={voice.stop} disabled={!voice.active} aria-label={t("assistant.voiceLibrary.stop")} title={t("assistant.voiceLibrary.stop")} data-testid="vs-stop">
+            <Square size={12} /> {t("assistant.voiceLibrary.stop")}
           </button>
-        ))}
-      </div>
+        </div>
 
-      {tab === "characters" ? characters : accents}
+        <div className="vs-tabs" role="tablist">
+          {(["characters", "accents"] as const).map((k) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} className="vs-tab" data-active={tab === k} onClick={() => setTab(k)} data-testid={`vs-tab-${k}`}>
+              {t(k === "characters" ? "assistant.voiceLibrary.tabCharacters" : "assistant.voiceLibrary.tabAccents")}
+            </button>
+          ))}
+        </div>
+
+        {tab === "characters" ? characters : accents}
+      </div>
 
       {voice.lastPlayback && (
         <p className="vs-lastplayed" data-testid="voice-last-played" data-source={voice.lastPlayback.source}>

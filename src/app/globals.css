@@ -18746,3 +18746,68 @@ body:has(.assistant-orb-backdrop) :not(.assistant-orb-backdrop, .assistant-orb-b
   .vt-msg--confirm .assistant-orb-danger,
   .vt-msg--confirm .assistant-orb-secondary { flex-shrink: 1; min-height: 34px; padding: 0.3rem 0.6rem; font-size: 0.75rem; line-height: 1.15; }
 }
+
+/* ==========================================================================
+   STAN-UI-07G: keep phone text and controls inside the round edge. The face is a circle, so its bottom is much narrower
+   than its middle, and the typing history and the control bars reached into that part. Phones only; CSS only.
+   ========================================================================== */
+@media (max-width: 600px), (max-height: 600px) {
+  /* typing: once there is a conversation, the small buttons go under it, which lifts the history into the wide middle */
+  .assistant-orb-face:has(> .assistant-orb-head):has(.assistant-orb-output .vt-msg) > .assistant-orb-actions { order: 1; }
+  /* while a delete is waiting those buttons step aside; the history must not drop into the narrow bottom in their place */
+  .assistant-orb-face:has(.assistant-orb-output .vt-msg--confirm):has(.assistant-orb-head) { padding-bottom: calc(var(--orb-size) * 0.18); }
+  /* a soft edge at the top as well as the bottom, with room so the first line is not inside it */
+  .assistant-orb-output {
+    padding-top: 8px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 14px), transparent);
+    mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 14px), transparent);
+  }
+  /* a waiting delete has no edge fade, so the room kept for it goes back to the question */
+  .assistant-orb-face:has(.vt-msg--confirm) > .assistant-orb-output,
+  .assistant-orb-face:has(.vt-msg--confirm) > .assistant-orb-transcript { padding-top: 0; padding-bottom: 2px; }
+  /* control bars follow the curve: the outer buttons sit a little higher; their size is unchanged */
+  .assistant-orb-voicebar { gap: 0.1rem; }
+  .assistant-orb-face > .assistant-orb-voicebar > button:first-child,
+  .assistant-orb-face > .assistant-orb-voicebar > button:last-child { translate: 0 calc(var(--orb-size) * -0.042); }
+  .assistant-orb-face:has(.vt-msg--confirm) > .assistant-orb-voicebar { margin-top: calc(var(--orb-size) * 0.042); }
+  /* the task list view has a wider bar (it includes Back): the whole bar sits a little higher, no more than needed */
+  .assistant-orb-face:has(.assistant-orb-stage) { padding-bottom: calc(var(--orb-size) * 0.145); }
+}
+/* the smallest circles need more of that lift: very narrow phones, and short landscape screens (with larger buttons) */
+@media (max-width: 359px) {
+  .assistant-orb-face:has(.assistant-orb-stage) { padding-bottom: calc(var(--orb-size) * 0.2); }
+}
+@media (max-height: 420px) {
+  .assistant-orb-face:has(.assistant-orb-stage) { padding-bottom: calc(var(--orb-size) * 0.215); }
+}
+/* short screens hide the secondary buttons while the message box is open; the same room is kept at the bottom */
+@media (max-width: 600px) and (max-height: 700px), (max-height: 600px) {
+  .assistant-orb:has(.stan-compact[data-expanded="true"]) .assistant-orb-face:has(.assistant-orb-output .vt-msg) { padding-bottom: calc(var(--orb-size) * 0.18); }
+}
+
+/* the narrowest phones: a waiting delete for an ordinary task name runs to four lines, so its lines sit a little closer
+   and the window gets a few more pixels, while older messages stay inside the round edge */
+@media (max-width: 359px) {
+  .vt-msg.vt-msg--confirm .vt-bubble { line-height: 1.08; padding-top: 0.15rem; padding-bottom: 0.15rem; }
+  .assistant-orb .assistant-orb-face:has(> .assistant-orb-head):has(.assistant-orb-output):has(.assistant-orb-output .vt-msg.vt-msg--confirm) { padding-bottom: calc(var(--orb-size) * 0.158); }
+}
+
+/* ==========================================================================
+   STAN-UI-07G voice picker: on phones the buttons took most of a card's width and left the words a column a letter wide.
+   The buttons go under the words, and everything below the Back row scrolls together so a whole card can be read.
+   ========================================================================== */
+.assistant-orb-vs .vs-body { display: contents; }
+@media (max-width: 600px), (max-height: 600px) {
+  .assistant-orb-vs { padding: 0 4px 6px; }
+  .assistant-orb-vs .vs-body { display: flex; flex-direction: column; gap: 0.3rem; flex: 1 1 0; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 14px; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent); }
+  .assistant-orb-vs .vs-body > * { flex-shrink: 0; }
+  .assistant-orb-vs .vs-body > .vs-cards,
+  .assistant-orb-vs .vs-body > .vs-accents { flex: none; overflow: visible; padding-bottom: 0; }
+  .assistant-orb-vs .vs-card { grid-template-columns: auto minmax(0, 1fr); row-gap: 0.25rem; }
+  .assistant-orb-vs .vs-card--device { grid-template-columns: minmax(0, 1fr); }
+  .assistant-orb-vs .vs-card-actions { grid-column: 1 / -1; justify-content: flex-end; }
+  .assistant-orb-vs .vs-select { min-height: 32px; }
+  .assistant-orb-vs .vs-card-icon { align-self: start; }
+  /* the title keeps clear of the close button */
+  .assistant-orb-vs h2 { padding-right: 3.4rem; font-size: 0.76rem; text-align: left; }
+}

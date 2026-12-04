@@ -224,8 +224,12 @@ const STRICT_VERBS = [
   "take me to", "bring me to", "go to", "navigate to", "switch to", "jump to", "head to", "open up", "open", "llevame a", "llevame al", "ve a", "ve al", "ir a", "ir al", "vamos a",
   "navega a", "cambia a", "abreme", "abre", "abrir",
 ].sort((a, b) => b.length - a.length);
-const SOFT_VERBS = ["show me", "show", "display", "see", "view", "muestrame", "muestra", "mostrar", "ver"].sort((a, b) => b.length - a.length);
+const SOFT_VERBS = ["show me", "show", "display", "see", "view", "pull up", "bring up", "muestrame", "muestra", "mostrar", "ver"].sort((a, b) => b.length - a.length);
 const POLITE = ["please", "can you", "could you", "would you", "i want to", "i would like to", "id like to", "quiero", "me puedes", "puedes", "por favor"];
+// Calling him by name, and the little words speech recognition keeps, before or after a command.
+const ADDRESS = ["hey stan", "hi stan", "hello stan", "ok stan", "okay stan", "oye stan", "hola stan", "stan"];
+const LEAD_INS = [...ADDRESS, ...POLITE, "um", "uhm", "uh", "so", "hey", "okay", "ok", "alright", "just", "lets"].sort((a, b) => b.length - a.length);
+const TRAILERS = ["please", "thank you", "thanks", "for me", "right now", "now", "stan", "por favor"];
 
 function stripPrefix(text: string, prefixes: string[]): string | null {
   for (const p of prefixes) {
@@ -233,6 +237,25 @@ function stripPrefix(text: string, prefixes: string[]): string | null {
     if (text.startsWith(p + " ")) return text.slice(p.length + 1).trim();
   }
   return null;
+}
+
+/** The command itself: normalised, without Stan's name, polite wording or filler around it. */
+export function commandText(input: string): string {
+  let text = normalize(input);
+  for (let changed = true; changed && text; ) {
+    changed = false;
+    const rest = stripPrefix(text, LEAD_INS);
+    if (rest !== null) {
+      text = rest;
+      changed = true;
+    }
+    const tail = TRAILERS.find((w) => text === w || text.endsWith(" " + w));
+    if (tail) {
+      text = text.slice(0, -tail.length).trim();
+      changed = true;
+    }
+  }
+  return text;
 }
 
 function cleanPhrase(text: string): string {
@@ -258,7 +281,11 @@ const MONTHS: Record<string, number> = {
   june: 6, jun: 6, junio: 6, july: 7, jul: 7, julio: 7, august: 8, aug: 8, agosto: 8, september: 9, sep: 9, sept: 9, septiembre: 9, setiembre: 9,
   october: 10, oct: 10, octubre: 10, november: 11, nov: 11, noviembre: 11, december: 12, dec: 12, diciembre: 12,
 };
-const DATE_NOISE = new Set(["tasks", "task", "plan", "commitments", "day", "schedule", "agenda", "for", "on", "of", "tareas", "tarea", "compromisos", "dia", "para", "en", "in", "calendar", "calendario"]);
+/** "today's page", "tomorrow's goals": the apostrophe is already gone by now. */
+const POSSESSIVE_DAYS: Record<string, string> = { todays: "today", tomorrows: "tomorrow", yesterdays: "yesterday" };
+/** "(show me) what I have planned for tomorrow" names a day's page. Only reached after an opening or showing verb. */
+const PLANNED_FOR = /^(?:what (?:i have|ive got|i got|is)(?: planned| scheduled| on my plan| coming up| lined up)?|whats (?:planned|scheduled|on my plan))(?: for)? (today|tomorrow)$/;
+const DATE_NOISE = new Set(["goals", "goal", "tasks", "task", "plan", "commitments", "day", "schedule", "agenda", "for", "on", "of", "tareas", "tarea", "compromisos", "dia", "para", "en", "in", "calendar", "calendario"]);
 
 function pad(n: number) {
   return String(n).padStart(2, "0");
@@ -289,7 +316,7 @@ function monthDayISO(todayISO: string, m: number, d: number) {
 
 /** Parses a whole phrase that is only a date ("next monday", "dec 5", "5 de diciembre", "2026-12-05", "tomorrow"). */
 export function parseDatePhrase(raw: string, todayISO: string): string | null {
-  const words = raw.split(" ").filter((w) => w && !DATE_NOISE.has(w) && !FILLER.has(w) && w !== "st" && w !== "nd" && w !== "rd" && w !== "th");
+  const words = raw.split(" ").map((w) => POSSESSIVE_DAYS[w] ?? w).filter((w) => w && !DATE_NOISE.has(w) && !FILLER.has(w) && w !== "st" && w !== "nd" && w !== "rd" && w !== "th");
   if (words.length === 0) return null;
   const text = words.join(" ");
 
@@ -338,17 +365,14 @@ const SECTION_WORDS = new Set(["in", "en", "of", "from", "finances", "finance", 
 
 const BACK = new Set(["go back", "back", "previous page", "previous", "go to previous page", "atras", "volver", "regresar", "ir atras", "vuelve", "regresa", "pagina anterior"]);
 
-export function resolveNavigation(input: string, todayISO: string): NavResult {
-  let text = normalize(input);
-  if (!text) return { kind: "none" };
+/** Longer ways of saying back. The whole command must be one of these: "go back to sleep" is not. */
+const BACK_PHRASE = /^(?:(?:go|take me|bring me|head|navigate) back(?: (?:a|one) (?:page|screen))?|(?:(?:go|take me|bring me|head|navigate) back|go|return|back) to (?:the )?(?:previous|last) (?:page|screen|view))$/;
 
-  // Polite lead-ins ("can you ...", "please ...") don't change meaning.
-  for (let i = 0; i < 2; i++) {
-    const rest = stripPrefix(text, POLITE);
-    if (rest === null) break;
-    text = rest;
-  }
-  if (BACK.has(text)) return { kind: "back" };
+export function resolveNavigation(input: string, todayISO: string): NavResult {
+  // Stan's name, polite wording and filler don't change meaning.
+  let text = commandText(input);
+  if (!text) return { kind: "none" };
+  if (BACK.has(text) || BACK_PHRASE.test(text)) return { kind: "back" };
 
   let hasVerb = false;
   let strict = false;
@@ -365,6 +389,7 @@ export function resolveNavigation(input: string, todayISO: string): NavResult {
     }
   }
   if (!text) return hasVerb && strict ? { kind: "unknown" } : { kind: "none" };
+  if (hasVerb) text = PLANNED_FOR.exec(text)?.[1] ?? text;
 
   const phrase = cleanPhrase(text);
 

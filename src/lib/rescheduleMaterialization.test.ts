@@ -15,6 +15,7 @@ vi.mock("@/lib/supabase/client", () => {
     private max: number | null = null;
     private inserts: Row[] | null = null;
     private patch: Row | null = null;
+    private upserts: Row[] | null = null;
     constructor(private table: string) {}
     select() {
       return this;
@@ -25,6 +26,10 @@ vi.mock("@/lib/supabase/client", () => {
     }
     update(patch: Row) {
       this.patch = patch;
+      return this;
+    }
+    upsert(rows: Row[]) {
+      this.upserts = rows;
       return this;
     }
     eq(col: string, val: unknown) {
@@ -57,6 +62,14 @@ vi.mock("@/lib/supabase/client", () => {
         }
         return { data: created, error: null };
       }
+      if (this.upserts) {
+        for (const input of this.upserts) {
+          const found = table.find((r) => r.id === input.id);
+          if (found) Object.assign(found, input);
+          else table.push({ status: "not_started", ...input });
+        }
+        return { data: null, error: null };
+      }
       let rows = table.filter((r) => this.filters.every((f) => f(r)));
       if (this.patch) {
         rows.forEach((r) => Object.assign(r, this.patch));
@@ -84,11 +97,15 @@ vi.mock("@/lib/supabase/client", () => {
     supabase: {
       auth: { getSession: () => Promise.resolve({ data: { session: { user: { id: "u1" } } }, error: null }) },
       from: (table: string) => new Query(table),
+      rpc: () => Promise.resolve({ data: [{ success: true }], error: null }),
     },
   };
 });
 
-import { getOrCreatePlan, rescheduleGoalToDate, type Goal } from "./supabase/db";
+import { getOrCreatePlan, rescheduleGoalToDate, upsertGoals, type Goal } from "./supabase/db";
+import { supabase } from "./supabase/client";
+import { rescheduleGoalAction, savePlanAction } from "./assistant/serverActions";
+import { movedAwayIds, TaskAlreadyMovedError, withoutMovedRows } from "./movedTasks";
 
 const TOMORROW = "2026-11-19";
 const FRIDAY = "2026-11-20";
@@ -270,6 +287,96 @@ describe("repeated same-date reschedules", () => {
     await rescheduleGoalToDate({ goal, toDateISO: TOMORROW });
     await flush();
     expect(await planGoals(TOMORROW)).toHaveLength(1);
+  });
+});
+
+// TASK-RESCHEDULE-16: "Call Goodwin" moved from Tomorrow to a later Monday stayed on Tomorrow's list.
+describe("a Task moved off Tomorrow (TASK-RESCHEDULE-16)", () => {
+  const PLAN = "plan-tomorrow";
+  function seedGoodwin(over: Row = {}) {
+    T("daily_plans").push({ id: PLAN, user_id: USER, plan_date: TOMORROW, status: "draft" });
+    const goal = { id: "gw", user_id: USER, plan_id: PLAN, title: "Call Goodwin", details: null, status: "not_started", priority: 3, sort_order: 0, outcome_goal_id: null, reviewed_at: null, ...over };
+    T("goals").push(goal);
+    return { ...goal } as unknown as Goal;
+  }
+  const stan = (goalId: string, to: string) => rescheduleGoalAction(supabase, USER, goalId, to, "2026-11-18");
+  const manual = (goal: Goal, to: string) => rescheduleGoalToDate({ goal, toDateISO: to });
+  /** What an upcoming day's list shows. */
+  const listed = async (dateISO: string) => withoutMovedRows(supabase, await planGoals(dateISO), new Set());
+  const everywhere = () => T("goals").filter((g) => g.title === "Call Goodwin");
+
+  for (const [name, move] of [["manual", (g: Goal) => manual(g, MONDAY)], ["Stan", (g: Goal) => stan(g.id!, MONDAY)]] as const) {
+    it(`${name}: leaves Tomorrow's list, appears exactly once on Monday, and stays so on reload; the original is kept`, async () => {
+      const goal = seedGoodwin();
+      await move(goal);
+      await flush();
+      expect(await listed(TOMORROW)).toHaveLength(0);
+      for (let reload = 0; reload < 3; reload++) {
+        await getOrCreatePlan(MONDAY);
+        await getOrCreatePlan(TOMORROW);
+        expect(await listed(MONDAY)).toHaveLength(1);
+        expect(await listed(TOMORROW)).toHaveLength(0);
+      }
+      expect(everywhere()).toHaveLength(2); // history row + the live copy
+      expect(everywhere().filter((g) => g.status !== "postponed")).toHaveLength(1);
+      expect(T("goals").find((g) => g.id === "gw")).toMatchObject({ status: "postponed", plan_id: PLAN });
+      expect(intents()[0]).toMatchObject({ from_date: TOMORROW, to_date: MONDAY }); // from the Task's own day, not "today"
+    });
+
+    it(`${name}: asking again for the same date writes nothing; a different date is refused, not duplicated`, async () => {
+      const goal = seedGoodwin();
+      await move(goal);
+      await getOrCreatePlan(MONDAY);
+      const before = T("goal_reschedules").length;
+      await manual(goal, MONDAY);
+      await stan("gw", MONDAY);
+      await expect(manual(goal, LATER)).rejects.toThrow(TaskAlreadyMovedError);
+      await expect(stan("gw", LATER)).rejects.toThrow(/already moved to 2026-11-23/);
+      await getOrCreatePlan(LATER);
+      expect(T("goal_reschedules")).toHaveLength(before);
+      expect(everywhere()).toHaveLength(2);
+    });
+  }
+
+  it("a move that hasn't happened yet can still be changed", async () => {
+    seedGoodwin();
+    await stan("gw", MONDAY);
+    await stan("gw", LATER);
+    await getOrCreatePlan(MONDAY);
+    await getOrCreatePlan(LATER);
+    expect(await listed(MONDAY)).toHaveLength(0);
+    expect(await listed(LATER)).toHaveLength(1);
+  });
+
+  it("saving a draft list that is older than the reschedule does not bring the Task back", async () => {
+    const stale = seedGoodwin();
+    await stan("gw", MONDAY);
+    const saved = await upsertGoals(PLAN, [{ ...stale, title: "Call Goodwin", sort_order: 0 }]);
+    expect(T("goals").find((g) => g.id === "gw")).toMatchObject({ status: "postponed" });
+    expect(await withoutMovedRows(supabase, saved, new Set())).toHaveLength(0);
+    await getOrCreatePlan(MONDAY);
+    expect(everywhere().filter((g) => g.status !== "postponed")).toHaveLength(1);
+  });
+
+  it("a new row saved from a draft list still gets its status", async () => {
+    seedGoodwin();
+    await upsertGoals(PLAN, [{ title: "Buy stamps", sort_order: 1, status: "not_started" }]);
+    expect(T("goals").find((g) => g.title === "Buy stamps")).toMatchObject({ status: "not_started" });
+  });
+
+  it("a postponed row with no reschedule on record is not hidden (it would have nowhere to show up)", async () => {
+    seedGoodwin({ status: "postponed" });
+    expect([...(await movedAwayIds(supabase, T("goals") as never))]).toEqual([]);
+    expect(await listed(TOMORROW)).toHaveLength(1);
+  });
+
+  it("Stan's plan check counts what the page lists: a moved Task no longer counts", async () => {
+    seedGoodwin();
+    for (const [i, title] of ["A", "B", "C"].entries()) T("goals").push({ id: `x${i}`, user_id: USER, plan_id: PLAN, title, status: "not_started", sort_order: i + 1 });
+    T("daily_plans").push({ id: "plan-today", user_id: USER, plan_date: "2026-11-18", status: "draft", reviewed_at: "x" });
+    await expect(savePlanAction(supabase, USER, TOMORROW)).resolves.toEqual({ count: 4 });
+    await stan("gw", MONDAY);
+    await expect(savePlanAction(supabase, USER, TOMORROW)).resolves.toEqual({ count: 3 });
   });
 });
 

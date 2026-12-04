@@ -3,7 +3,8 @@
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { NotebookText } from "lucide-react";
-import { toISODate, addDays, rescheduleGoalToDate, moveGoalToBacklog, GoalDeleteBlockedError, type Goal } from "@/lib/supabase/db";
+import { toISODate, addDays, formatDateDisplay, rescheduleGoalToDate, moveGoalToBacklog, GoalDeleteBlockedError, type Goal } from "@/lib/supabase/db";
+import { TaskAlreadyMovedError } from "@/lib/movedTasks";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 
 type RescheduleModalProps = {
@@ -74,7 +75,11 @@ export default function RescheduleModal({ goals, onClose, onSuccess }: Reschedul
       onSuccess("rescheduled");
       onClose();
     } catch (e: any) {
-      setError(e?.message ?? t("reschedule.failedReschedule"));
+      setError(
+        e instanceof TaskAlreadyMovedError
+          ? t("reschedule.alreadyMoved", { date: formatDateDisplay(e.toDate) })
+          : e?.message ?? t("reschedule.failedReschedule")
+      );
       setSaving(false);
     }
   }

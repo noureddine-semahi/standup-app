@@ -300,6 +300,7 @@ export async function POST(req: NextRequest) {
     `You help the user quickly add goals or act on existing ones by calling exactly one tool per request.`,
     `Call a tool only when the new message itself asks for that action. Greetings, goodbyes, thanks, questions, and unclear or garbled words (it may be mis-heard speech) get a short plain reply and no tool.`,
     `"Pending" and "not started" both mean the status not_started.`,
+    `A goal with status "postponed" was rescheduled off that day: don't count or list it as one of that day's tasks.`,
     `If the user's request to update/reschedule/move a goal doesn't clearly match exactly one goal from the lists above, don't guess — reply with plain text asking which goal they mean, and don't call a tool.`,
     `If marking a goal "blocked" and the user hasn't given a reason, ask for one in plain text instead of calling the tool.`,
     `Use remove_goal only when the user explicitly asks to remove/delete/get rid of a goal entirely. Use move_goal_to_backlog when they say they're not sure they'll get to it, want to postpone deciding, or want to unschedule it without deleting it.`,

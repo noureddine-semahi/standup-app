@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeItemList } from "./scanList";
+import { isAlreadyMovedThere, movedAwayIds, planDateOf } from "@/lib/movedTasks";
 import {
   walkMaterializedChain,
   filterUnresolvedDescendants,
@@ -313,6 +314,9 @@ export async function rescheduleGoalAction(
     .eq("id", goalId)
     .single();
   if (goalErr) throw goalErr;
+  // TASK-RESCHEDULE-16: checked before anything is written.
+  if (await isAlreadyMovedThere(supabase, goalId, toDateISO)) return { goalId, title: goal.title as string, toDateISO };
+  const planDateISO = await planDateOf(supabase, goal.plan_id, fromDateISO);
 
   // Rescheduling is a decision about the task, so it counts as reviewing it (on the page a status is always chosen first).
   await markGoalReviewed(supabase, userId, goal);
@@ -325,7 +329,7 @@ export async function rescheduleGoalAction(
     user_id: userId,
     from_goal_id: goalId,
     to_goal_id: goalId, // legacy keep, matches rescheduleGoalToDate
-    from_date: fromDateISO,
+    from_date: planDateISO,
     to_date: toDateISO,
     reason: trimmedReason || null,
     materialized: false,
@@ -766,9 +770,12 @@ async function readyToPlan(supabase: SupabaseClient, userId: string, planDateISO
     }
   }
 
-  const { data: goals, error } = await supabase.from("goals").select("id, title").eq("plan_id", plan.id);
+  const { data: goals, error } = await supabase.from("goals").select("id, title, status").eq("plan_id", plan.id);
   if (error) throw error;
-  const count = (goals ?? []).filter((g: any) => (g.title ?? "").trim().length > 0).length;
+  // Counted like the page: rescheduled-away and canceled rows are history, not part of the plan.
+  const rows = (goals ?? []) as { id: string; title: string | null; status: string }[];
+  const moved = await movedAwayIds(supabase, rows);
+  const count = rows.filter((g) => (g.title ?? "").trim().length > 0 && g.status !== "canceled" && !moved.has(g.id)).length;
   if (count < PLAN_MIN) throw new Error(`You need at least ${PLAN_MIN} tasks in tomorrow's plan (you have ${count}).`);
   if (count > PLAN_MAX) throw new Error(`A plan can hold at most ${PLAN_MAX} tasks (you have ${count}).`);
   return { plan, count };

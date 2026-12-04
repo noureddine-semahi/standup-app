@@ -2998,6 +2998,7 @@ export const en = {
   "reschedule.reattemptDay": "Re-attempt Day",
   "reschedule.cancel": "Cancel",
   "reschedule.failedReschedule": "Failed to reschedule",
+  "reschedule.alreadyMoved": "This task was already moved to {date}. Reschedule it from that day instead.",
   "reschedule.failedMoveToBacklog": "Failed to move to Backlog",
   "reschedule.moveBlockedReschedule": "This task has reschedule history, so it can't be moved to the Backlog. Pick a date to reschedule it instead.",
   "reschedule.moveBlockedAssignment": "This task is linked to an assignment, so it can't be moved to the Backlog. Pick a date to reschedule it instead.",

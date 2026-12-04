@@ -40,7 +40,7 @@ async function withChecklists(supabase: SupabaseClient, goals: GoalContext[]): P
 type ToolCall = { name: string; input: Record<string, any> };
 
 /** Actually applies a tool call and returns its human-readable result. Shared by the normal (LLM-decided) path and the confirmed-delete path, since remove_goal never executes straight off a model decision — see the confirmation flow below. */
-async function executeAction(supabase: SupabaseClient, userId: string, todayISO: string, tomorrowISO: string, toolUse: ToolCall): Promise<string> {
+async function executeAction(supabase: SupabaseClient, userId: string, todayISO: string, tomorrowISO: string, toolUse: ToolCall, outcome: { unchanged?: true } = {}): Promise<string> {
   if (toolUse.name === "add_goal") {
     const hasChecklist = normalizeItemList(toolUse.input.checklist_items).length > 0;
     // The Backlog can't hold a checklist, so a goal with a list and no day goes on today.
@@ -131,6 +131,7 @@ async function executeAction(supabase: SupabaseClient, userId: string, todayISO:
       .map((a) => `"${a.name}" matches ${a.options.map((o) => `"${o}"`).join(" and ")} -- which one?`)
       .join(" ");
     if (result.changed.length === 0) {
+      if (!completedTask) outcome.unchanged = true; // nothing was written, so the app must not announce a change
       const notFound = result.unmatched.length ? `I couldn't find ${list(result.unmatched)} on "${result.title}"'s checklist. ` : "";
       return `${notFound}${askWhich}`.trim() || `Nothing to change on "${result.title}"'s checklist.`;
     }
@@ -250,18 +251,20 @@ export async function POST(req: NextRequest) {
   // --- A previously-confirmed delete: skip the model entirely, just apply it ---
   if (body.confirmedAction) {
     try {
-      const resultMessage = await executeAction(supabase, userId, todayISO, tomorrowISO, body.confirmedAction);
+      const outcome: { unchanged?: true } = {};
+      const resultMessage = await executeAction(supabase, userId, todayISO, tomorrowISO, body.confirmedAction, outcome);
       const newUses = usage.uses + 1;
       await supabase.from("profiles").update({ assistant_uses_this_period: newUses }).eq("id", userId);
       return NextResponse.json({
         message: resultMessage,
         actionTaken: body.confirmedAction.name,
         goalId: body.confirmedAction.input?.goal_id,
+        ...outcome,
         remaining: remainingUses(newUses),
       });
     } catch (e: any) {
       return NextResponse.json(
-        { message: e?.message ?? "Something went wrong applying that.", remaining: remainingUses(usage.uses) },
+        { message: e?.message ?? "Something went wrong applying that.", actionFailed: body.confirmedAction.name, remaining: remainingUses(usage.uses) },
         { status: 500 }
       );
     }
@@ -375,13 +378,14 @@ export async function POST(req: NextRequest) {
 
   // --- Execute the chosen action, then count it against the cap ---
   try {
-    const resultMessage = await executeAction(supabase, userId, todayISO, tomorrowISO, toolUse);
+    const outcome: { unchanged?: true } = {};
+    const resultMessage = await executeAction(supabase, userId, todayISO, tomorrowISO, toolUse, outcome);
     const newUses = usage.uses + 1;
     await supabase.from("profiles").update({ assistant_uses_this_period: newUses }).eq("id", userId);
-    return NextResponse.json({ message: resultMessage, actionTaken: toolUse.name, goalId: toolUse.input.goal_id, remaining: remainingUses(newUses) });
+    return NextResponse.json({ message: resultMessage, actionTaken: toolUse.name, goalId: toolUse.input.goal_id, ...outcome, remaining: remainingUses(newUses) });
   } catch (e: any) {
     return NextResponse.json(
-      { message: e?.message ?? "Something went wrong applying that.", remaining: remainingUses(usage.uses) },
+      { message: e?.message ?? "Something went wrong applying that.", actionFailed: toolUse.name, remaining: remainingUses(usage.uses) },
       { status: 500 }
     );
   }

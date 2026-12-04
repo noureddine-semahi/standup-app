@@ -17,6 +17,7 @@ import {
   savePlanAction,
   submitPlanAction,
 } from "@/lib/assistant/serverActions";
+import { asksForPending, checkAction, describeAction } from "@/lib/assistant/intentGuard";
 
 type GoalContext = { id: string; title: string; status: string; priority?: number; time_of_day?: string | null; checklist?: { text: string; status: string }[] };
 
@@ -198,6 +199,8 @@ export async function POST(req: NextRequest) {
     confirmedAction?: ToolCall;
     // The previous exchange, sent only when the assistant's last reply was a question, so a short answer ("the cottage one") has context.
     history?: { user?: unknown; assistant?: unknown };
+    // The task the immediately preceding request changed: what "it" may refer to.
+    recentGoalId?: unknown;
   };
   try {
     body = await req.json();
@@ -253,6 +256,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         message: resultMessage,
         actionTaken: body.confirmedAction.name,
+        goalId: body.confirmedAction.input?.goal_id,
         remaining: remainingUses(newUses),
       });
     } catch (e: any) {
@@ -281,7 +285,7 @@ export async function POST(req: NextRequest) {
     withChecklists(supabase, (tomorrowGoalsRes.data ?? []) as GoalContext[]),
   ]);
 
-  const clip = (v: unknown) => (typeof v === "string" ? v.replace(/s+/g, " ").trim().slice(0, 600) : "");
+  const clip = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, 600) : "");
   const prevUser = clip(body.history?.user);
   const prevAssistant = clip(body.history?.assistant);
 
@@ -291,6 +295,8 @@ export async function POST(req: NextRequest) {
     `Tomorrow's goals: ${tomorrowGoals.length === 0 ? "(none)" : JSON.stringify(tomorrowGoals)}`,
     `You are Stan Ding (Stan for short), the StandUp AI Assistant -- "Stan Dup" is the playful nickname for StandUp. Be friendly, approachable and concise, with the occasional light witty touch that never gets in the way; stay professional and focused on helping the user get around StandUp, manage their Tasks and reach their goals. If (and only if) asked your name or who you are, answer in character, e.g. "The name's Ding. Stan Ding. Your Stan Dup AI Assistant!". Don't introduce yourself otherwise or repeat yourself. Never say or imply you did something unless a tool call actually did it -- if you didn't call a tool, say you haven't done it yet or ask what's needed.`,
     `You help the user quickly add goals or act on existing ones by calling exactly one tool per request.`,
+    `Call a tool only when the new message itself asks for that action. Greetings, goodbyes, thanks, questions, and unclear or garbled words (it may be mis-heard speech) get a short plain reply and no tool.`,
+    `"Pending" and "not started" both mean the status not_started.`,
     `If the user's request to update/reschedule/move a goal doesn't clearly match exactly one goal from the lists above, don't guess — reply with plain text asking which goal they mean, and don't call a tool.`,
     `If marking a goal "blocked" and the user hasn't given a reason, ask for one in plain text instead of calling the tool.`,
     `Use remove_goal only when the user explicitly asks to remove/delete/get rid of a goal entirely. Use move_goal_to_backlog when they say they're not sure they'll get to it, want to postpone deciding, or want to unschedule it without deleting it.`,
@@ -312,13 +318,41 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ message: e?.message ?? "Couldn't reach the assistant." }, { status: 502 });
   }
 
-  const toolUse = providerResult.toolCall;
+  let toolUse = providerResult.toolCall;
 
   if (!toolUse) {
     // The model asked a clarifying question or just responded in text —
     // no action taken, so no usage counted against the cap.
     return NextResponse.json({
       message: providerResult.text || "I didn't understand that — could you rephrase?",
+      remaining: remainingUses(usage.uses),
+    });
+  }
+
+  // --- STAN-SAFETY-14: the user's own words decide whether the model's choice may run ---
+  const goals = [...todayGoals, ...tomorrowGoals];
+  if (toolUse.name === "update_goal_status" && asksForPending(userMessage)) {
+    toolUse = { ...toolUse, input: { ...toolUse.input, status: "not_started" } };
+  }
+  const verdict = checkAction({
+    tool: toolUse.name,
+    input: toolUse.input,
+    message: userMessage,
+    goals,
+    history: prevUser && prevAssistant ? { user: prevUser, assistant: prevAssistant } : undefined,
+    recentGoalId: typeof body.recentGoalId === "string" ? body.recentGoalId : undefined,
+  });
+  if (verdict === "refuse") {
+    return NextResponse.json({
+      message: "I haven't changed anything. Tell me what to do and which task, for example: mark \"Gym\" completed.",
+      remaining: remainingUses(usage.uses),
+    });
+  }
+  if (verdict === "confirm" && toolUse.name !== "remove_goal") {
+    return NextResponse.json({
+      message: `${describeAction(toolUse.name, toolUse.input, goals)} Nothing has changed yet.`,
+      requiresConfirmation: true,
+      confirmAction: toolUse,
       remaining: remainingUses(usage.uses),
     });
   }
@@ -344,7 +378,7 @@ export async function POST(req: NextRequest) {
     const resultMessage = await executeAction(supabase, userId, todayISO, tomorrowISO, toolUse);
     const newUses = usage.uses + 1;
     await supabase.from("profiles").update({ assistant_uses_this_period: newUses }).eq("id", userId);
-    return NextResponse.json({ message: resultMessage, actionTaken: toolUse.name, remaining: remainingUses(newUses) });
+    return NextResponse.json({ message: resultMessage, actionTaken: toolUse.name, goalId: toolUse.input.goal_id, remaining: remainingUses(newUses) });
   } catch (e: any) {
     return NextResponse.json(
       { message: e?.message ?? "Something went wrong applying that.", remaining: remainingUses(usage.uses) },

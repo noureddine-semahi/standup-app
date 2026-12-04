@@ -270,9 +270,11 @@ export async function updateGoalStatusAction(
   // and (once, per plan) awards the awareness bonus — skipping this would
   // leave the goal stuck "pending review" and block closing the day even
   // though the assistant just handled it.
-  await markGoalReviewed(supabase, userId, goal);
+  // Pending is "not reviewed yet", so going back to it removes the reviewed mark instead (as Today's page does).
+  const pending = status === "not_started";
+  if (!pending) await markGoalReviewed(supabase, userId, goal);
 
-  const { error: statusErr } = await supabase.from("goals").update({ status }).eq("id", goalId);
+  const { error: statusErr } = await supabase.from("goals").update(pending ? { status, reviewed_at: null } : { status }).eq("id", goalId);
   if (statusErr) throw statusErr;
   await logGoalEvent(supabase, userId, goalId, "status_change", `Status changed to ${GOAL_STATUS_LABELS[status] ?? status}`);
 

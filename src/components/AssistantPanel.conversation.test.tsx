@@ -205,11 +205,13 @@ describe("Voice Conversation Mode", () => {
     expect(FakeRec.all.length).toBe(before);
     expect(live().length).toBe(0);
 
-    // speech really ends -> ~650ms later listening resumes
+    // speech really ends. The mocked router never changes the page, so this navigation never lands: Stan gives up
+    // waiting to close himself (STAN-UI-10) and ~650ms after that listening resumes.
     act(() => lastSpeech().onend?.());
     await advance(300);
     expect(live().length).toBe(0);
-    await advance(500);
+    await advance(6000);
+    await advance(800);
     expect(live().length).toBe(1);
   });
 

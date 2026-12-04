@@ -3051,6 +3051,7 @@ export const es: Record<keyof typeof en, string> = {
   "assistant.tasks.back": "Volver a la conversación",
   "assistant.tasks.backShort": "Volver",
   "assistant.joke.cancelled": "Sin problema.",
+  "assistant.bye": "Adiós por ahora. ¡Hasta pronto!",
   "assistant.joke.clarifyWho": "Knock, knock! Di \"Who's there?\" para seguir el juego, o di \"cancelar\" para parar.",
   "assistant.joke.clarifyDing": "Di \"Ding who?\" para oír el remate, o di \"cancelar\" para parar.",
   "assistant.tasks.intro": "Tienes {count} tareas hoy.",

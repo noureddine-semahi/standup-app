@@ -21,6 +21,8 @@ import { isTodayTasksRequest } from "@/lib/assistant/todayTasksIntent";
 import { loadTodaysTasks, type PresentedTask } from "@/lib/assistant/todayTasks";
 import { statusLabel } from "@/lib/goalStatus";
 import { resolveNavigation, type NavTab, type NavOption, type NavResult } from "@/lib/assistant/navigation";
+import { isFarewell } from "@/lib/assistant/farewell";
+import { AFTER_SPEECH_MS, ARRIVAL_RETRY_MS, ARRIVAL_TRIES, BYE_BEAT_MS, FADE_MS, NAV_BEAT_MS, SPEECH_LIMIT_MS, currentPath, hasArrived, type Leaving } from "@/lib/assistant/autoClose";
 
 type ToolCall = { name: string; input: Record<string, any> };
 
@@ -35,7 +37,10 @@ type AssistantResponse = {
 };
 
 type AssistantPanelProps = {
-  onClose: () => void;
+  /** The conversation to carry on from, if Stan closed himself last time. */
+  history?: ChatMsg[];
+  /** `keep` is passed only when Stan closes himself. */
+  onClose: (keep?: ChatMsg[]) => void;
   onActionTaken: () => void;
 };
 
@@ -52,10 +57,10 @@ const READ_ITEM_GAP_MS = 350;
 /** If speech has not started this long after an item was handed over, the reading stops instead of waiting forever. */
 const READ_START_TIMEOUT_MS = 3000;
 
-type ChatMsg = { id: number; role: "user" | "stan" | "error"; text: string; response?: AssistantResponse };
+export type ChatMsg = { id: number; role: "user" | "stan" | "error"; text: string; response?: AssistantResponse };
 
 /** Quick-access assistant — add a goal or act on an existing one via a short plain-language request. Free tier, capped monthly (see src/lib/assistant/usage.ts); single-turn per submission, not a persistent chat thread. Shown as a circular pop-up whose outer colour ring rotates while a request is genuinely in flight (see .assistant-orb in globals.css). */
-export default function AssistantPanel({ onClose, onActionTaken }: AssistantPanelProps) {
+export default function AssistantPanel({ history, onClose, onActionTaken }: AssistantPanelProps) {
   const { t, language } = useLanguage();
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -79,8 +84,14 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
   const [view, setView] = useState<"chat" | "settings">("chat");
   const [notice, setNotice] = useState<string | null>(null);
   // The whole conversation (typed and spoken), kept while the Assistant is open so switching modes never loses it.
-  const [messages, setMessages] = useState<ChatMsg[]>([]);
-  const msgId = useRef(0);
+  const [messages, setMessages] = useState<ChatMsg[]>(() => history ?? []);
+  const msgId = useRef(history?.at(-1)?.id ?? 0);
+  // STAN-UI-10: set while Stan is about to close himself, and `fading` once nothing can stop it.
+  const [leaving, setLeaving] = useState<Leaving | null>(null);
+  const [fading, setFading] = useState(false);
+  const fadingRef = useRef(false);
+  const departure = useRef<Leaving | null>(null); // a navigation in flight, waiting to land
+  const heard = useRef(false);
   const scrollMemory = useRef(newScrollMemory()); // the reading place, kept across view switches
   const inFlight = useRef(false); // one request at a time: no duplicate submissions, no repeated task actions
   const lastSubmit = useRef({ text: "", at: 0 });
@@ -252,7 +263,8 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
 
   // Stan himself is the voice control. Thinking ignores taps; speaking stops the speech and goes straight to listening.
   function handleStanTap() {
-    if (busy || showIntro) return;
+    if (busy || showIntro || fading) return;
+    stayOpen();
     if (!listener.supported) {
       setNotice(t("assistant.stan.unsupported"));
       return;
@@ -267,7 +279,13 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     }
   }
 
+  function openSettings() {
+    stayOpen();
+    setView("settings");
+  }
+
   function togglePause() {
+    stayOpen();
     if (paused) {
       setNotice(null);
       setPaused(false);
@@ -324,12 +342,15 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     if (navigating !== null && !navPending) {
       setLastResponse({ message: navigating });
       setNavigating(null);
+      if (departure.current) beginLeaving(departure.current);
+      departure.current = null;
     }
   }, [navigating, navPending]);
 
   const navName = (names: TranslationKey[]) => names.map((k) => t(k)).join(" › ");
 
   function goTo(path: string, tab: NavTab | undefined, message: string) {
+    departure.current = { kind: "nav", from: currentPath(), to: path };
     setError(null);
     setLastResponse(null);
     setPendingQuestion(null);
@@ -365,6 +386,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
         return;
       }
       setLastResponse(null);
+      departure.current = { kind: "nav", from: currentPath(), to: null };
       setNavigating(t("assistant.nav.back"));
       startNav(() => {
         router.back();
@@ -397,12 +419,25 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
 
   async function submit(raw: string) {
     const message = raw.trim();
-    if (!message || busy || inFlight.current) return;
+    if (!message || busy || inFlight.current || fadingRef.current) return;
     // The same words twice in a row within a moment are one request (a double tap, or an echoed transcript).
     const now = Date.now();
     if (lastSubmit.current.text === message && now - lastSubmit.current.at < 2500) return;
     lastSubmit.current = { text: message, at: now };
     addMsg("user", message);
+    stayOpen(); // a new request decides afresh whether Stan leaves
+
+    // "Bye Stan": a short farewell, then he closes. Local, no AI request.
+    if (isFarewell(message)) {
+      if (presentation) closePresentation();
+      jokeRef.current = null;
+      setInput("");
+      setError(null);
+      setPendingQuestion(null);
+      setLastResponse({ message: t("assistant.bye") });
+      beginLeaving({ kind: "bye" });
+      return;
+    }
 
     // The knock-knock Easter egg: only when asked for, and only ever advanced by the user's own replies. No AI request.
     const sayJoke = (line: string, playful?: boolean) => {
@@ -476,6 +511,54 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     }
   }
   submitRef.current = (text) => void submit(text);
+
+  // --- STAN-UI-10: closing himself ---
+  function beginLeaving(next: Leaving) {
+    heard.current = false;
+    setLeaving(next);
+  }
+  function stayOpen() {
+    departure.current = null;
+    setLeaving(null);
+  }
+  // Let Stan finish the short line he is saying (or give it a moment to be read), then fade, if the destination is really showing.
+  const [overdue, setOverdue] = useState(false);
+  useEffect(() => {
+    setOverdue(false);
+    if (!leaving) return;
+    const id = setTimeout(() => setOverdue(true), SPEECH_LIMIT_MS);
+    return () => clearTimeout(id);
+  }, [leaving]);
+  useEffect(() => {
+    if (!leaving || fading) return;
+    if (voice.active && !overdue) {
+      heard.current = true;
+      return;
+    }
+    const beat = heard.current || overdue ? AFTER_SPEECH_MS : leaving.kind === "bye" ? BYE_BEAT_MS : NAV_BEAT_MS;
+    let tries = 0;
+    let id: ReturnType<typeof setTimeout>;
+    const check = () => {
+      if (hasArrived(leaving)) {
+        fadingRef.current = true;
+        setFading(true);
+      } else if (++tries < ARRIVAL_TRIES) id = setTimeout(check, ARRIVAL_RETRY_MS);
+      else setLeaving(null); // it never got there: stay open
+    };
+    id = setTimeout(check, beat);
+    return () => clearTimeout(id);
+  }, [leaving, voice.active, overdue, fading]);
+  const closeRef = useRef<() => void>(() => {});
+  closeRef.current = () => onClose(messages);
+  useEffect(() => {
+    if (!fading) return;
+    listener.stop();
+    stopVoice();
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const id = setTimeout(() => closeRef.current(), still ? 0 : FADE_MS);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fading]);
   const busyRef = useRef(false);
   busyRef.current = busy;
 
@@ -614,7 +697,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
   // Esc dismisses, but never mid-request. (Never closes by itself after an action.)
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || fadingRef.current) return;
       if (presentation) closePresentation(); // Esc leaves the presentation first, then the Assistant
       else if (!busy) onClose();
     }
@@ -627,7 +710,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
   // Listening may run only when nothing else is going on: not while a request is in flight, not while Stan is
   // speaking (or about to), not while Settings is open, and not while a delete is waiting for an explicit tap.
   const awaitingConfirm = !!lastResponse?.requiresConfirmation && !error;
-  const canListen = voiceMode && !paused && view === "chat" && !busy && !voice.active && !awaitingConfirm && listener.supported && presentation?.status !== "loading" && readIdx === null;
+  const canListen = voiceMode && !leaving && !paused && view === "chat" && !busy && !voice.active && !awaitingConfirm && listener.supported && presentation?.status !== "loading" && readIdx === null;
   useEffect(() => {
     if (!canListen || listening) return;
     // Resume a short beat after Stan's voice has ended, so his own speech is never picked up as the user's.
@@ -699,7 +782,8 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
 
   const modalContent = (
     <div
-      className="assistant-orb-backdrop"
+      className={fading ? "assistant-orb-backdrop assistant-orb-backdrop--leaving" : "assistant-orb-backdrop"}
+      data-testid="assistant-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget && !busy) onClose();
       }}
@@ -722,7 +806,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
         <div className="assistant-orb-face">
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => onClose()}
             disabled={busy}
             aria-label={t("assistant.close")}
             title={t("assistant.close")}
@@ -800,7 +884,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
                     {voice.enabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
                   </button>
                 )}
-                <button type="button" className="assistant-orb-voice assistant-orb-voice--inline" onClick={() => setView("settings")} aria-label={t("assistant.voiceSettings.title")} title={t("assistant.voiceSettings.title")} data-testid="voice-settings-btn">
+                <button type="button" className="assistant-orb-voice assistant-orb-voice--inline" onClick={openSettings} aria-label={t("assistant.voiceSettings.title")} title={t("assistant.voiceSettings.title")} data-testid="voice-settings-btn">
                   <Settings2 size={15} />
                 </button>
                 {voiceMode && (
@@ -843,7 +927,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
                 <button type="button" className="assistant-orb-voice assistant-orb-voice--inline" onClick={() => exitVoiceMode(false)} aria-label={t("assistant.voiceMode.keyboard")} title={t("assistant.voiceMode.keyboard")} data-testid="voice-keyboard">
                   <Keyboard size={15} />
                 </button>
-                <button type="button" className="assistant-orb-voice assistant-orb-voice--inline" onClick={() => setView("settings")} aria-label={t("assistant.voiceSettings.title")} title={t("assistant.voiceSettings.title")} data-testid="voice-settings-btn">
+                <button type="button" className="assistant-orb-voice assistant-orb-voice--inline" onClick={openSettings} aria-label={t("assistant.voiceSettings.title")} title={t("assistant.voiceSettings.title")} data-testid="voice-settings-btn">
                   <Settings2 size={15} />
                 </button>
                 <button type="button" className="assistant-orb-voice assistant-orb-voice--inline assistant-orb-voice--end" onClick={() => exitVoiceMode(true)} aria-label={t("assistant.voiceMode.end")} title={t("assistant.voiceMode.end")} data-testid="voice-end">
@@ -866,7 +950,10 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
 
           <CompactInput
             value={input}
-            onChange={setInput}
+            onChange={(v) => {
+              stayOpen(); // typing again means the user is not done
+              setInput(v);
+            }}
             onSend={handleSend}
             disabled={busy}
             busy={busy}
@@ -901,7 +988,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
                   <RotateCcw size={14} />
                 </button>
             )}
-            <button type="button" className="assistant-orb-voice assistant-orb-voice--inline" onClick={() => setView("settings")} aria-label={t("assistant.voiceSettings.title")} title={t("assistant.voiceSettings.title")} data-testid="voice-settings-btn">
+            <button type="button" className="assistant-orb-voice assistant-orb-voice--inline" onClick={openSettings} aria-label={t("assistant.voiceSettings.title")} title={t("assistant.voiceSettings.title")} data-testid="voice-settings-btn">
               <Settings2 size={15} />
             </button>
           </div>

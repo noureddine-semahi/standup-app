@@ -1,11 +1,11 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import AssistantPanel from "@/components/AssistantPanel";
+import AssistantPanel, { type ChatMsg } from "@/components/AssistantPanel";
 
 // One Assistant for the whole signed-in app. It lives in the /standup layout, which Next keeps mounted while
 // the page underneath changes, so the conversation, input and any in-flight request survive navigation and it
-// only closes when the user dismisses it. Pages open it with useAssistant() and, if they show data the
+// closes when the user dismisses it, says goodbye, or a navigation they asked for has landed (STAN-UI-10). Pages open it with useAssistant() and, if they show data the
 // Assistant can change, refresh themselves through useOnAssistantAction().
 
 type AssistantContextValue = {
@@ -20,6 +20,8 @@ const AssistantContext = createContext<AssistantContextValue | null>(null);
 export function AssistantProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const listeners = useRef(new Set<() => void>());
+  // The conversation, carried over when Stan closes himself. Memory only, and dropped when the user dismisses him.
+  const [kept, setKept] = useState<ChatMsg[]>([]);
 
   // One instance only: if it is already open, a second entry point just brings it to the front and focuses the input.
   const openAssistant = useCallback(() => {
@@ -41,7 +43,16 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   return (
     <AssistantContext.Provider value={value}>
       {children}
-      {open && <AssistantPanel onClose={() => setOpen(false)} onActionTaken={notifyAction} />}
+      {open && (
+        <AssistantPanel
+          history={kept}
+          onClose={(keep) => {
+            setKept(keep ?? []);
+            setOpen(false);
+          }}
+          onActionTaken={notifyAction}
+        />
+      )}
     </AssistantContext.Provider>
   );
 }

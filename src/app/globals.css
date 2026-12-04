@@ -18198,6 +18198,8 @@ body:has(.assistant-orb-backdrop) :not(.assistant-orb-backdrop, .assistant-orb-b
 .vt-msg--stan .vt-bubble { background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14); border-bottom-left-radius: 4px; }
 .vt-msg--error .vt-bubble { background-color: rgba(220, 38, 38, 0.18); border: 1px solid rgba(248, 113, 113, 0.5); }
 .vt-msg--interim .vt-bubble { opacity: 0.65; font-style: italic; }
+/* a delete waiting for the user's tap keeps its pink wording */
+.vt-msg--confirm .vt-bubble { color: #fecaca; }
 .assistant-orb-notice { font-size: 0.72rem; text-align: center; color: #ffb347; flex-shrink: 0; }
 .assistant-orb-activity { display: flex; align-items: center; justify-content: center; gap: 3px; height: 16px; flex-shrink: 0; }
 .assistant-orb-activity i { width: 3px; height: 4px; border-radius: 2px; background-color: rgba(255, 255, 255, 0.25); display: block; }
@@ -18650,12 +18652,14 @@ body:has(.assistant-orb-backdrop) :not(.assistant-orb-backdrop, .assistant-orb-b
 @media (max-width: 600px), (max-height: 600px) {
   .stan-mascot.stan-orb-mascot { transition: width 0.45s ease, height 0.45s ease; }
   .assistant-orb-face:has(.vt-msg) .stan-mascot.stan-voice-mascot,
+  .assistant-orb-face:has(.assistant-orb-output .vt-msg) .stan-mascot.stan-orb-mascot,
   .assistant-orb-face:has(.assistant-orb-output .assistant-orb-msg) .stan-mascot.stan-orb-mascot {
     --stan-h: clamp(54px, calc(var(--orb-size) * 0.2), 96px);
     height: var(--stan-h) !important;
     width: calc(var(--stan-h) * 0.7917) !important;
   }
   .assistant-orb-face:has(.vt-msg):has(.assistant-orb-vhead) { padding-top: 5%; padding-bottom: 10%; }
+  .assistant-orb-face:has(.assistant-orb-output .vt-msg):has(.assistant-orb-head),
   .assistant-orb-face:has(.assistant-orb-output .assistant-orb-msg):has(.assistant-orb-head) { padding-top: 5%; padding-bottom: 8%; gap: 0.25rem; }
   /* the last line must clear the soft fade at the bottom edge */
   .assistant-orb-transcript { padding-bottom: 14px; }
@@ -18717,4 +18721,28 @@ body:has(.assistant-orb-backdrop) :not(.assistant-orb-backdrop, .assistant-orb-b
   .assistant-orb-face:has(> .assistant-orb-vhead) > .assistant-orb-notice { grid-area: notice; }
   .assistant-orb-face:has(> .assistant-orb-vhead) > .assistant-orb-activity { grid-area: activity; justify-self: center; }
   .assistant-orb-face:has(> .assistant-orb-vhead) > .assistant-orb-voicebar { grid-area: bar; justify-self: center; }
+}
+
+/* ==========================================================================
+   STAN-UI-07F: a delete waiting for the user's tap. The question and both buttons must be on screen together. At every
+   size the message may use the column's full width, never grows taller than the window (a very long task name scrolls
+   inside the question, so the buttons stay put), and the edge fade is lifted. On phones, where the window can be as small
+   as 70px, Stan also eases down a little more, the secondary row (typing) and the sound bars (voice) step aside, and the
+   buttons sit side by side. All of it only while the confirmation is waiting. CSS only.
+   ========================================================================== */
+.vt-msg.vt-msg--confirm { max-width: 100%; max-height: 100%; min-height: 0; flex-shrink: 0; }
+.vt-msg--confirm .vt-bubble { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.vt-msg--confirm .assistant-orb-confirm-row { flex-shrink: 0; }
+.assistant-orb-face:has(.vt-msg--confirm) .assistant-orb-output,
+.assistant-orb-face:has(.vt-msg--confirm) .assistant-orb-transcript { -webkit-mask-image: none; mask-image: none; }
+@media (max-width: 600px), (max-height: 600px) {
+  .assistant-orb-face:has(.vt-msg--confirm) .stan-mascot.stan-voice-mascot,
+  .assistant-orb-face:has(.assistant-orb-output .vt-msg--confirm) .stan-mascot.stan-orb-mascot { --stan-h: clamp(44px, calc(var(--orb-size) * 0.15), 72px); }
+  .assistant-orb-face:has(.vt-msg--confirm) > .assistant-orb-actions,
+  .assistant-orb-face:has(.vt-msg--confirm) > .assistant-orb-activity { display: none; }
+  .vt-msg.vt-msg--confirm { align-self: stretch; align-items: center; gap: 0.25rem; }
+  .vt-msg--confirm .vt-bubble { padding: 0.2rem 0.5rem; line-height: 1.2; }
+  .vt-msg--confirm .assistant-orb-confirm-row { flex-wrap: nowrap; gap: 0.4rem; margin-top: 0; }
+  .vt-msg--confirm .assistant-orb-danger,
+  .vt-msg--confirm .assistant-orb-secondary { flex-shrink: 1; min-height: 34px; padding: 0.3rem 0.6rem; font-size: 0.75rem; line-height: 1.15; }
 }

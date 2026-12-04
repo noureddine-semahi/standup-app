@@ -104,7 +104,7 @@ async function start() {
   fireEvent.click(screen.getByText("launch"));
   fireEvent.click(await screen.findByTestId("stan-tap"));
 }
-const transcript = () => screen.getByTestId("voice-transcript").textContent ?? "";
+const turns = () => [...screen.getByTestId("voice-transcript").querySelectorAll(".vt-msg:not(.vt-msg--interim)")].map((m) => `${m.getAttribute("data-role")}: ${m.textContent}`);
 
 describe("Knock clock by voice", () => {
   it("plays the whole joke through spoken replies, speaking each of Stan's lines, with no AI request", async () => {
@@ -121,7 +121,7 @@ describe("Knock clock by voice", () => {
     live().say("Ding who?");
     await advance(1800);
     expect(spoken[spoken.length - 1].text).toMatch(/Ding bavak/);
-    expect(transcript()).toContain("Ding bavak!!");
+    expect(turns()).toEqual(["user: Stan, tell me the knock-knock joke", "stan: Knock, knock!!", "user: Who's there?", "stan: Stan Ding.", "user: Ding who?", "stan: Ding bavak!!"]);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -132,7 +132,8 @@ describe("Knock clock by voice", () => {
     await stanFinishes();
     live().say("never mind");
     await advance(1800);
-    expect(transcript()).toContain("No problem.");
+    expect(turns()).toHaveLength(4);
+    expect(turns().at(-1)).toMatch(/^stan: No problem\./);
     await stanFinishes();
     fetchSpy.mockResolvedValue({ ok: true, json: async () => ({ message: "Added.", actionTaken: "add_goal", remaining: 900 }) });
     live().say("add a goal to call Sam");
@@ -161,6 +162,7 @@ describe("Knock, knock by voice (EGG-01B)", () => {
     live().say("King who");
     await advance(1800);
     expect(spoken[spoken.length - 1].text).toMatch(/Ding Guemmak/);
+    expect(turns()).toEqual(["user: Stan, tell me the knock-knock joke", "stan: Knock, knock!!", "user: knock knock who", "stan: Stan Ding.", "user: King who", "stan: Ding Guemmak!!"]);
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(getSession).not.toHaveBeenCalled();
   });
@@ -173,6 +175,8 @@ describe("Knock, knock by voice (EGG-01B)", () => {
     live().say("uh banana");
     await advance(1800);
     expect(spoken[spoken.length - 1].text).toMatch(/Who's there/);
+    expect(turns()).toHaveLength(4);
+    expect(turns().at(-1)).toMatch(/^stan: .*Who's there/);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

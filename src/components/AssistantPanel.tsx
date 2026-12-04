@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useTransition } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { createPortal } from "react-dom";
-import { X, CheckCircle2, Volume2, VolumeX, RotateCcw, Pause, Play, Keyboard, PhoneOff, Settings2, ArrowLeft } from "lucide-react";
+import { X, Volume2, VolumeX, RotateCcw, Pause, Play, Keyboard, PhoneOff, Settings2, ArrowLeft } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { toISODate, addDays } from "@/lib/supabase/db";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
@@ -14,7 +14,7 @@ import { useMouth } from "@/lib/assistant/lipsync";
 import { useStanVoice } from "@/lib/assistant/voice";
 import { useVoiceListener, type ListenIssue } from "@/lib/assistant/recognition";
 import VoiceSettingsPanel from "@/components/VoiceSettingsPanel";
-import VoiceTranscript, { type TranscriptMessage } from "@/components/VoiceTranscript";
+import VoiceTranscript, { newScrollMemory, type TranscriptMessage } from "@/components/VoiceTranscript";
 import TaskPresentation, { type PresentationStatus } from "@/components/TaskPresentation";
 import { isKnockJokeRequest, startKnockJoke, stepKnockJoke, type KnockState } from "@/lib/assistant/knockJoke";
 import { isTodayTasksRequest } from "@/lib/assistant/todayTasksIntent";
@@ -81,6 +81,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
   // The whole conversation (typed and spoken), kept while the Assistant is open so switching modes never loses it.
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const msgId = useRef(0);
+  const scrollMemory = useRef(newScrollMemory()); // the reading place, kept across view switches
   const inFlight = useRef(false); // one request at a time: no duplicate submissions, no repeated task actions
   const lastSubmit = useRef({ text: "", at: 0 });
   const submitRef = useRef<(text: string) => void>(() => {});
@@ -677,6 +678,8 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
     id: m.id,
     role: m.role,
     text: m.text,
+    done: !!m.response?.actionTaken,
+    confirm: !!m.response?.requiresConfirmation && m.response === lastResponse && !error, // still waiting for the tap
     extras: m.response && m.response === lastResponse && !error ? responseExtras(m.response) : undefined,
   }));
   const activity = voice.speaking ? "speaking" : listener.hearing ? "hearing" : listening ? "listening" : "off";
@@ -802,7 +805,7 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
                   {shownStatus}
                 </p>
               </div>
-              <VoiceTranscript messages={transcript} interim={listener.interim} />
+              <VoiceTranscript messages={transcript} interim={listener.interim} memory={scrollMemory} />
               {notice && (
                 <p className="assistant-orb-notice" role="alert">
                   {notice}
@@ -890,53 +893,22 @@ export default function AssistantPanel({ onClose, onActionTaken }: AssistantPane
             </button>
           </div>
 
-          <div className="assistant-orb-output" aria-live="polite">
-            {error && <div className="assistant-orb-msg assistant-orb-msg--error">{error}</div>}
-            {notice && !error && <div className="assistant-orb-msg assistant-orb-msg--error" role="alert">{notice}</div>}
-
-            {lastResponse && !error && lastResponse.requiresConfirmation && (
-              <div className="assistant-orb-msg assistant-orb-msg--confirm">
-                <div>{lastResponse.message}</div>
-                <div className="assistant-orb-confirm-row">
-                  <button onClick={handleConfirmDelete} disabled={busy} className="assistant-orb-danger">
-                    {sending ? t("assistant.deleting") : t("assistant.yesDeleteIt")}
-                  </button>
-                  <button onClick={handleCancelDelete} disabled={busy} className="assistant-orb-secondary">
-                    {t("assistant.cancel")}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {lastResponse && !error && !lastResponse.requiresConfirmation && (
-              <div className="assistant-orb-msg">
-                {lastResponse.actionTaken && <CheckCircle2 className="inline-block text-emerald-400 mr-1 align-text-bottom" size={14} />}
-                {lastResponse.message}
-              </div>
-            )}
-
-            {lastResponse?.navOptions && !error && (
-              <div className="assistant-orb-options">
-                {lastResponse.navOptions.map((o) => (
-                  <button
-                    key={o.path}
-                    type="button"
-                    disabled={busy}
-                    className="assistant-orb-option"
-                    onClick={() =>
-                      goTo(o.path, o.tab, o.note === "teamGoals" ? t("assistant.nav.teamGoals") : t("assistant.nav.opened", { name: navName(o.names) }))
-                    }
-                  >
-                    {navName(o.names)}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {typeof lastResponse?.remaining === "number" && (
-              <div className="assistant-orb-remaining">{t("assistant.remainingActions", { count: lastResponse.remaining })}</div>
-            )}
-          </div>
+          {/* The same history as the voice view, in the typing view's own area. */}
+          <VoiceTranscript
+            messages={transcript}
+            className="assistant-orb-output"
+            testId="text-transcript"
+            memory={scrollMemory}
+            footerKey={`${notice ?? ""}|${error ?? ""}|${lastResponse?.remaining ?? ""}`}
+            footer={
+              <>
+                {notice && !error && <div className="assistant-orb-msg assistant-orb-msg--error" role="alert">{notice}</div>}
+                {typeof lastResponse?.remaining === "number" && (
+                  <div className="assistant-orb-remaining">{t("assistant.remainingActions", { count: lastResponse.remaining })}</div>
+                )}
+              </>
+            }
+          />
           </>
           )}
         </div>

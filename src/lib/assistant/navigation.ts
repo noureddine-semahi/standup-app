@@ -48,6 +48,13 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     names: ["nav.assignments"],
     synonyms: ["assigned tasks", "assigned goals", "assigned", "assignments", "goal assignments", "tasks assigned to me", "tareas asignadas", "objetivos asignados", "asignaciones"],
   },
+  {
+    id: "stan-world",
+    path: "/standup/stan",
+    names: ["stanWorld.title"],
+    // "mundo": a closing "de Stan" is read as calling him by name, so only "mundo" is left of "el mundo de Stan".
+    synonyms: ["stans world", "stan world", "mundo", "mundo stan"],
+  },
   { id: "tools", path: "/standup/tools", names: ["nav.tools"], synonyms: ["tools", "herramientas"] },
   {
     id: "tools-goals",

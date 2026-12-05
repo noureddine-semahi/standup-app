@@ -1072,6 +1072,12 @@ export default function DashboardPage() {
                   {levelInfo.pointsToNext !== null ? t("dashboard.pointsToNext", { points: levelInfo.pointsToNext }) : t("dashboard.maxLevel")}
                 </span>
               </Link>
+              <div>
+                <Link href="/standup/stan" className="stan-world-link">
+                  {t("stanWorld.title")}
+                  <span aria-hidden="true">→</span>
+                </Link>
+              </div>
             </div>
 
             {/* Flattened to one always-horizontal row (was flex-col below

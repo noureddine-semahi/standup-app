@@ -18960,3 +18960,28 @@ body:has(.assistant-orb-backdrop) :not(.assistant-orb-backdrop, .assistant-orb-b
   .stan-room-stan, .stan-world-section { transition: none; }
   .stan-world-section:hover { transform: none; }
 }
+
+/* ==========================================================================
+   Stan's Wardrobe (STAN-WORLD-02). Accessories are static layers on Stan's own canvas, so they inherit his motion.
+   ========================================================================== */
+.stan-mascot[data-outfit] .stan-mascot-body { position: relative; }
+.stan-wear { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.stan-room--fitting { height: clamp(240px, 38vh, 360px); }
+.stan-room--fitting .stan-room-stan { cursor: default; }
+.stan-room--fitting .stan-room-stan:hover { filter: none; }
+.stan-room--fitting .stan-mascot.stan-room-mascot { --stan-h: clamp(190px, 30vh, 280px); }
+.stan-wardrobe-looks { margin: 1rem 0 0; padding: 0; border: 0; min-width: 0; }
+.stan-wardrobe-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; margin-top: 0.5rem; }
+@media (min-width: 761px) { .stan-wardrobe-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.stan-look { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0.35rem; min-width: 0; padding: 0.7rem 0.4rem; border-radius: 14px; border: 2px solid rgba(var(--tint-rgb), 0.16); background: rgba(var(--tint-rgb), 0.05); text-align: center; cursor: pointer; }
+.stan-look input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.stan-look:hover { background: rgba(var(--tint-rgb), 0.09); }
+.stan-look:has(input:checked) { border-color: #9a4dff; background: rgba(154, 77, 255, 0.14); }
+.stan-look:has(input:focus-visible) { outline: 2px solid #9a4dff; outline-offset: 2px; }
+.stan-look-name { font-size: 0.82rem; font-weight: 700; }
+.stan-look-worn { min-height: 1.1rem; font-size: 0.65rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.75; }
+.stan-wardrobe-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; --wardrobe-accent: #6d28d9; }
+.stan-wardrobe-actions button { min-height: 44px; padding: 0 1.1rem; border-radius: 999px; font-weight: 700; font-size: 0.85rem; border: 1px solid rgba(var(--tint-rgb), 0.25); cursor: pointer; }
+.stan-wardrobe-actions .stan-wardrobe-apply { background: var(--wardrobe-accent); border-color: var(--wardrobe-accent); color: #fff; }
+.stan-wardrobe-actions button:disabled { opacity: 0.45; cursor: default; }
+.stan-wardrobe-actions button:focus-visible { outline: 2px solid #9a4dff; outline-offset: 2px; }

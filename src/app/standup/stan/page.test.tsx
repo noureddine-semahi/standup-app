@@ -51,10 +51,9 @@ describe("Stan's World", () => {
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
   });
 
-  it("offers Wardrobe, Room and Shop as Coming Soon, with no functionality behind them", () => {
+  it("offers Room and Shop as Coming Soon, with no functionality behind them", () => {
     mount();
     for (const [id, name, body] of [
-      ["wardrobe", "Wardrobe", "Changing what Stan wears isn't available yet."],
       ["room", "Room", "Decorating Stan's room isn't available yet."],
       ["shop", "Shop", "There's nothing to buy yet."],
     ]) {
@@ -72,6 +71,14 @@ describe("Stan's World", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it("opens the Wardrobe", () => {
+    mount();
+    const card = section("wardrobe");
+    expect(card.getAttribute("href")).toBe("/standup/stan/wardrobe");
+    expect(within(card).getByText("Change his look")).toBeTruthy();
+    expect(within(card).queryByText("Coming Soon")).toBeNull();
+  });
+
   it("sends Achievements to the existing ones in the Profile", () => {
     mount();
     const card = section("achievements");
@@ -83,7 +90,7 @@ describe("Stan's World", () => {
     window.localStorage.setItem("standup-language", "es");
     mount();
     expect(await screen.findByRole("heading", { level: 1, name: "El mundo de Stan" })).toBeTruthy();
-    expect(screen.getAllByText("Próximamente")).toHaveLength(3);
+    expect(screen.getAllByText("Próximamente")).toHaveLength(2);
   });
 });
 

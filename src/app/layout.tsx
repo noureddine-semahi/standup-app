@@ -4,6 +4,7 @@ import "./globals.css";
 import Header from "@/components/Header";
 import RegisterSW from "@/components/RegisterSW";
 import { LanguageProvider } from "@/lib/i18n/LanguageProvider";
+import StanOutfitSync from "@/components/stan-world/StanOutfitSync";
 import { AssistantProvider } from "@/components/AssistantProvider";
 
 // One monospace/LCD-adjacent voice app-wide — the seven-segment-display
@@ -59,6 +60,7 @@ export default function RootLayout({
       </head>
       <body>
         <RegisterSW />
+        <StanOutfitSync />
         <LanguageProvider>
           <AssistantProvider>
           <div className="app-shell">

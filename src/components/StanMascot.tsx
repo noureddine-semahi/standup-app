@@ -14,8 +14,12 @@
  * at the elbow and the hand really swaps shape. Joint angles come from src/lib/assistant/stanRig.ts and are written
  * straight to the DOM by a small loop (no React re-renders); reduced motion gets a static pose and no loop.
  * Everything else (header, dashboard) keeps the plain sprite behaviour.
+ *
+ * STAN-WORLD-02: both drawings wear the account's chosen accessory (StanAccessory); `outfit` overrides it for previews.
  */
 import { useEffect, useRef } from "react";
+import StanAccessory from "@/components/stan-world/StanAccessory";
+import { useSavedOutfit, type StanOutfit } from "@/lib/stanOutfit";
 import { HAND_MIN_DWELL, HAND_POSES, RIG_PIVOTS, RIG_SIGN, jointsOf, newMotion, origin, poseAt, staticPose, stepMotion, type Joints, type Motion, type Side } from "@/lib/assistant/stanRig";
 
 export type StanState = "idle" | "greeting" | "listening" | "thinking" | "acting" | "success" | "error" | "speaking" | "paused";
@@ -146,6 +150,7 @@ export default function StanMascot({
   expressive = false,
   mouth = "closed",
   mouthSource = "none",
+  outfit,
 }: {
   state?: StanState;
   /** Rendered height in px; width follows the sprite's aspect ratio. */
@@ -155,27 +160,41 @@ export default function StanMascot({
   expressive?: boolean;
   mouth?: MouthShape;
   mouthSource?: MouthSource;
+  /** Wear this instead of the saved choice (Wardrobe previews). */
+  outfit?: StanOutfit;
 }) {
   const width = Math.round((height * STAN_SPRITE.cellW) / STAN_SPRITE.cellH);
   const rigRef = useRef<HTMLSpanElement>(null);
   useArmRig(rigRef, state, expressive);
+  const saved = useSavedOutfit().outfit;
+  const worn = outfit ?? saved;
   return (
     <span
       className={`stan-mascot ${className}`}
       data-state={state}
       data-expressive={expressive ? "true" : undefined}
+      data-outfit={worn === "classic" ? undefined : worn}
       style={{ width, height }}
       aria-hidden="true"
     >
       <span className="stan-mascot-body">
         <span className="stan-mascot-sprite" />
+        {!expressive && (
+          <>
+            <StanAccessory outfit={worn} slot="face" />
+            <StanAccessory outfit={worn} slot="neck" />
+          </>
+        )}
         {expressive && (
           <span className="sr" ref={rigRef}>
             <span className="sr-all">
               <span className="sx sx-body" />
               <span className="sx sx-head sr-head">
                 <Face state={state} mouth={mouth} mouthSource={mouthSource} />
+                <StanAccessory outfit={worn} slot="face" />
               </span>
+              {/* Above the head's chin, under the arms. */}
+              <StanAccessory outfit={worn} slot="neck" />
               <Arm side="l" />
               <Arm side="r" />
             </span>

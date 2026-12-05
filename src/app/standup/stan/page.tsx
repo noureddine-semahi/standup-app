@@ -12,16 +12,18 @@ type Section = {
   titleKey: TranslationKey;
   /** Shown when an unbuilt section is picked. */
   bodyKey?: TranslationKey;
+  /** The line under the name of a section that opens. */
+  noteKey?: TranslationKey;
   icon: typeof Shirt;
   /** Where it opens. Without one the section isn't built yet and is marked Coming Soon. */
   href?: string;
 };
 
 const SECTIONS: Section[] = [
-  { id: "wardrobe", titleKey: "stanWorld.wardrobe", bodyKey: "stanWorld.wardrobeBody", icon: Shirt },
+  { id: "wardrobe", titleKey: "stanWorld.wardrobe", noteKey: "stanWorld.wardrobeNote", icon: Shirt, href: "/standup/stan/wardrobe" },
   { id: "room", titleKey: "stanWorld.room", bodyKey: "stanWorld.roomBody", icon: Sofa },
   // Achievements already exist: this goes to them rather than showing a second copy.
-  { id: "achievements", titleKey: "profile.achievementsTitle", icon: Trophy, href: "/standup/profile#achievements" },
+  { id: "achievements", titleKey: "profile.achievementsTitle", noteKey: "stanWorld.inProfile", icon: Trophy, href: "/standup/profile#achievements" },
   { id: "shop", titleKey: "stanWorld.shop", bodyKey: "stanWorld.shopBody", icon: Store },
 ];
 
@@ -49,7 +51,7 @@ export default function StanWorldPage() {
               <span className="stan-world-section-text">
                 <span className="stan-world-section-title">{t(s.titleKey)}</span>
                 {s.href ? (
-                  <span className="stan-world-section-note">{t("stanWorld.inProfile")}</span>
+                  <span className="stan-world-section-note">{s.noteKey && t(s.noteKey)}</span>
                 ) : (
                   <span className="stan-world-soon">{t("stanWorld.comingSoon")}</span>
                 )}

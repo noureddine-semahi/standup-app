@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { useState } from "react";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, act } from "@testing-library/react";
 import { LanguageProvider } from "@/lib/i18n/LanguageProvider";
 import LogoutSwitch, { LogoutConfirmModal } from "./LogoutSwitch";
 
@@ -20,6 +20,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -94,6 +95,36 @@ describe("LogoutSwitch", () => {
     render(<Harness onLogout={() => {}} loggingOut />);
     expect((screen.getByRole("switch") as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText("Logging out…")).toBeTruthy();
+  });
+
+  it("a tap nudges the knob, which springs back after 220ms", () => {
+    vi.useFakeTimers();
+    render(<Harness onLogout={() => {}} />);
+    const knob = () => (sw().firstElementChild as HTMLElement).style.transform;
+    fireEvent.click(sw(), { detail: 1 });
+    expect(knob()).toBe("translateX(8px)");
+    act(() => vi.advanceTimersByTime(219));
+    expect(knob()).toBe("translateX(8px)");
+    act(() => vi.advanceTimersByTime(1));
+    expect(knob()).toBe("translateX(0px)");
+  });
+
+  // Regression: a nudge timer outliving the control fired after the test environment was gone ("window is not defined").
+  it("unmounting during the nudge cancels every pending timer", () => {
+    vi.useFakeTimers();
+    const set = vi.spyOn(window, "setTimeout");
+    const clear = vi.spyOn(window, "clearTimeout");
+    const { unmount } = render(<Harness onLogout={() => {}} />);
+    set.mockClear();
+    fireEvent.click(sw(), { detail: 1 });
+    fireEvent.click(sw(), { detail: 1 });
+    const nudges = set.mock.calls.flatMap((c, i) => (c[1] === 220 ? [set.mock.results[i].value] : []));
+    expect(nudges).toHaveLength(2);
+    unmount();
+    for (const id of nudges) expect(clear).toHaveBeenCalledWith(id);
+    expect(vi.getTimerCount()).toBe(0);
+    set.mockRestore();
+    clear.mockRestore();
   });
 
   it("persists nothing", () => {

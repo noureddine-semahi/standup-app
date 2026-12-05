@@ -37,8 +37,17 @@ export default function LogoutSwitch({
   useEffect(() => {
     onRequestRef.current = onRequest;
   });
-  // Drop any in-flight window listeners if the control unmounts mid-drag.
-  useEffect(() => () => cleanupRef.current?.(), []);
+  // Pending "nudge" resets, so none can fire once the control is gone.
+  const nudgeTimersRef = useRef(new Set<number>());
+  // Drop any in-flight window listeners and timers if the control unmounts mid-drag or mid-nudge.
+  useEffect(() => {
+    const timers = nudgeTimersRef.current;
+    return () => {
+      cleanupRef.current?.();
+      timers.forEach((id) => window.clearTimeout(id));
+      timers.clear();
+    };
+  }, []);
 
   const x = active ? TRAVEL : dragX;
   const progress = x / TRAVEL;
@@ -99,7 +108,11 @@ export default function LogoutSwitch({
           // A pointer tap isn't enough -- nudge the knob so it's clear it must be slid.
           else if (!active && !disabled) {
             setDragX(8);
-            window.setTimeout(() => setDragX(0), 220);
+            const id = window.setTimeout(() => {
+              nudgeTimersRef.current.delete(id);
+              setDragX(0);
+            }, 220);
+            nudgeTimersRef.current.add(id);
           }
         }}
         className="logout-switch-track relative rounded-full flex-shrink-0"

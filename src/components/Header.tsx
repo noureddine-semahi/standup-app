@@ -34,7 +34,7 @@ import LanguageToggle from "@/components/LanguageToggle";
 import LogoutSwitch, { LogoutConfirmModal } from "@/components/LogoutSwitch";
 import Avatar from "@/components/Avatar";
 import HeaderFlipCapsule from "@/components/HeaderFlipCapsule";
-import { MoreHorizontal, Bell, LayoutDashboard, Users, CheckCircle2, Sun, Calendar, Wrench, TrendingUp, Info, HelpCircle, Mail, Wallet } from "lucide-react";
+import { MoreHorizontal, Bell, LayoutDashboard, Users, CheckCircle2, Sun, Calendar, Wrench, TrendingUp, Info, HelpCircle, Mail, Wallet, Bot } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import type { TranslationKey } from "@/lib/i18n/en";
 
@@ -99,6 +99,9 @@ const NAV_TABS: { href: string; labelKey: TranslationKey; shortLabelKey?: Transl
   // 7 destinations. INFO_ROTATION/INFO_PAGES/infoLinks() below are
   // untouched -- still used by logged-out visitors' own nav.
 ];
+
+// STAN-WORLD-01: in the menu only. The hanging row is already full, and Stan keeps his own header button.
+const STAN_WORLD_ITEM: (typeof NAV_TABS)[number] = { href: "/standup/stan", labelKey: "stanWorld.title", icon: Bot, color: "#9a4dff" };
 
 // Re-added to the signed-in DROPDOWN/menu panel only (hamburgerNavLinks()
 // below, shared by the desktop hamburger's floating panel and the mobile
@@ -949,7 +952,7 @@ export default function Header() {
   function hamburgerNavLinks() {
     return (
       <>
-        {NAV_TABS.map((tab) => {
+        {[...NAV_TABS, STAN_WORLD_ITEM].map((tab) => {
           const isActive = pathname === tab.href;
           return (
             <Link

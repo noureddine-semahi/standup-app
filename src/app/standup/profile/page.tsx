@@ -63,6 +63,11 @@ export default function ProfilePage() {
     return unsubscribePoints;
   }, []);
 
+  // Stan's World links straight to the badges, which only exist once the page has loaded.
+  useEffect(() => {
+    if (!loading && window.location.hash === "#achievements") document.getElementById("achievements")?.scrollIntoView?.();
+  }, [loading]);
+
   async function handleShare() {
     const link = user ? getReferralLink(user.id) : "";
     const text = t("profile.shareText");
@@ -267,7 +272,7 @@ export default function ProfilePage() {
       {/* Achievements — one-time badges, mostly continuity milestones (see
           src/lib/achievements.ts). Unlocked ones are colored; locked ones
           stay visible but dimmed, as a preview of what's next. */}
-      <div className="mt-8">
+      <div className="mt-8 scroll-mt-40" id="achievements">
         <div className="text-xs uppercase tracking-wider text-white/50 font-semibold mb-3">
           {t("profile.achievementsTitle")}
         </div>

@@ -18886,3 +18886,77 @@ body:has(.assistant-orb-backdrop) :not(.assistant-orb-backdrop, .assistant-orb-b
   /* the title keeps clear of the close button */
   .assistant-orb-vs h2 { padding-right: 3.4rem; font-size: 0.76rem; text-align: left; }
 }
+
+/* ==========================================================================
+   Stan's World (STAN-WORLD-01). The room is plain layers coloured by --world-* variables: night in the dark theme,
+   day in the light one. Stan's own sizing and motion come from .stan-mascot (including its reduced-motion rules).
+   ========================================================================== */
+.stan-world-back { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 44px; font-size: 0.85rem; opacity: 0.8; }
+.stan-world-back:hover { opacity: 1; }
+.stan-world-link { display: inline-flex; align-items: center; gap: 0.4rem; margin-top: 0.6rem; min-height: 36px; padding: 0 0.9rem; border-radius: 999px; border: 1px solid rgba(154, 77, 255, 0.45); background: rgba(154, 77, 255, 0.12); font-size: 0.75rem; font-weight: 700; }
+.stan-world-link:hover { background: rgba(154, 77, 255, 0.2); }
+.stan-room {
+  --world-wall: linear-gradient(180deg, #1b1640 0%, #2a2160 100%);
+  --world-floor: linear-gradient(180deg, #3a2a55 0%, #201736 100%);
+  --world-sky: linear-gradient(180deg, #060818 0%, #1d2a5e 100%);
+  --world-orb: #e9edff;
+  --world-trim: rgba(255, 255, 255, 0.22);
+  --world-rug: rgba(154, 77, 255, 0.4);
+  --world-book-1: #5fdcff;
+  --world-book-2: #ffc61a;
+  --world-book-3: #fb7185;
+  --world-talk: #6d28d9;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  margin-top: 1.25rem;
+  height: clamp(300px, 52vh, 420px);
+  border-radius: 20px;
+  border: 1px solid var(--world-trim);
+}
+[data-theme="light"] .stan-room {
+  --world-wall: linear-gradient(180deg, #efeaff 0%, #ddd4fb 100%);
+  --world-floor: linear-gradient(180deg, #d9bd99 0%, #c3a27c 100%);
+  --world-sky: linear-gradient(180deg, #7cc7ff 0%, #d6efff 100%);
+  --world-orb: #ffd34d;
+  --world-trim: rgba(52, 38, 92, 0.28);
+  --world-rug: rgba(124, 58, 237, 0.32);
+}
+.stan-room-layer { position: absolute; left: 0; right: 0; }
+.stan-room-wall { top: 0; bottom: 28%; background: var(--world-wall); }
+.stan-room-floor { bottom: 0; height: 28%; background: var(--world-floor); border-top: 3px solid var(--world-trim); }
+.stan-room-window { position: absolute; top: 11%; left: 7%; width: clamp(70px, 22%, 150px); aspect-ratio: 4 / 3; z-index: 1; border-radius: 12px; border: 4px solid var(--world-trim); background: var(--world-sky); }
+.stan-room-window::after { content: ""; position: absolute; top: 0; bottom: 0; left: calc(50% - 2px); width: 4px; background: var(--world-trim); }
+.stan-room-orb { position: absolute; top: 16%; right: 14%; width: 22%; aspect-ratio: 1; border-radius: 50%; background: var(--world-orb); box-shadow: 0 0 18px var(--world-orb); }
+.stan-room-shelf { position: absolute; top: 20%; right: 7%; z-index: 1; display: flex; align-items: flex-end; justify-content: center; gap: 6px; width: clamp(64px, 20%, 140px); height: 46px; border-bottom: 5px solid var(--world-trim); }
+.stan-room-shelf span { width: 12px; height: 34px; border-radius: 3px; background: var(--world-book-1); }
+.stan-room-shelf span:nth-child(2) { height: 42px; background: var(--world-book-2); }
+.stan-room-shelf span:nth-child(3) { height: 28px; background: var(--world-book-3); }
+.stan-room-rug { position: absolute; bottom: 5%; left: 50%; z-index: 1; width: min(68%, 340px); height: 13%; transform: translateX(-50%); border-radius: 50%; background: var(--world-rug); }
+.stan-room-stan { position: absolute; bottom: 3%; left: 50%; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 0.35rem; transform: translateX(-50%); background: none; border: 0; padding: 0; cursor: pointer; transition: filter 0.15s ease; }
+.stan-room-stan:hover { filter: drop-shadow(0 0 14px rgba(150, 120, 255, 0.55)); }
+.stan-room-stan:focus-visible { outline: 2px solid #9a4dff; outline-offset: 4px; border-radius: 14px; }
+.stan-mascot.stan-room-mascot { --stan-h: clamp(190px, 34vh, 270px); height: var(--stan-h) !important; width: calc(var(--stan-h) * 0.7917) !important; }
+.stan-room-talk { min-height: 32px; display: inline-flex; align-items: center; padding: 0 0.9rem; border-radius: 999px; background: var(--world-talk); color: #fff; font-size: 0.78rem; font-weight: 700; white-space: nowrap; }
+.stan-world-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; margin-top: 1rem; }
+@media (min-width: 761px) { .stan-world-sections { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* On a phone the names do not fit two to a row ("Achievements", "Próximamente"). */
+@media (max-width: 480px) { .stan-world-sections { grid-template-columns: minmax(0, 1fr); } }
+@media (min-width: 761px) and (max-width: 1100px) { .stan-world-sections { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* The menu gained an entry: on a short screen it scrolls instead of running off the bottom. */
+.nav-hamburger-wrap .nav-more-panel { max-height: calc(100dvh - 90px); overflow-y: auto; overscroll-behavior: contain; }
+.nav-hamburger-wrap .nav-more-panel > * { flex-shrink: 0; }
+.stan-world-section { display: flex; align-items: center; gap: 0.65rem; min-width: 0; min-height: 68px; padding: 0.7rem 0.8rem; border-radius: 14px; border: 1px solid rgba(var(--tint-rgb), 0.16); background: rgba(var(--tint-rgb), 0.05); text-align: left; cursor: pointer; transition: transform 0.15s ease, background 0.15s ease; }
+.stan-world-section:hover { transform: translateY(-2px); background: rgba(var(--tint-rgb), 0.09); }
+.stan-world-section:focus-visible { outline: 2px solid #9a4dff; outline-offset: 2px; }
+.stan-world-section[aria-pressed="true"] { border-color: #9a4dff; }
+.stan-world-section > svg { flex-shrink: 0; }
+.stan-world-section-text { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 0.2rem; min-width: 0; }
+.stan-world-section-title { font-weight: 700; font-size: 0.9rem; }
+.stan-world-section-note { font-size: 0.7rem; opacity: 0.7; }
+.stan-world-soon { padding: 0.05rem 0.45rem; border-radius: 999px; border: 1px solid rgba(var(--tint-rgb), 0.25); font-size: 0.65rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.8; }
+.stan-world-note { margin-top: 0.75rem; font-size: 0.85rem; opacity: 0.85; }
+@media (prefers-reduced-motion: reduce) {
+  .stan-room-stan, .stan-world-section { transition: none; }
+  .stan-world-section:hover { transform: none; }
+}
